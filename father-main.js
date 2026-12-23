@@ -5,6 +5,8 @@ import { CORNERS, PLACES, area } from './father-places.js';
 import { Panel } from './panel.js';
 import { makeFlat } from './father-flat.js';
 import { solve, errorAt, Touch } from './align.js';
+import { Hand } from './hands.js';
+import { Grab } from './grab.js';
 const $ = id => document.getElementById(id), Q = new URLSearchParams(location.search), FAKE = false, STORE = 'quest-father-line-up-1', SPEED = 1.5, FAST = 3.2, TURN = Math.PI / 6;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), corner = id => CORNERS.find(c => c.id === +id), UP = V(0, 1, 0), say = t => { $('msg').textContent = t; };
 const walk = await loadWalk();
@@ -23,12 +25,14 @@ renderer.setClearColor(0, 0); renderer.toneMapping = THREE.ACESFilmicToneMapping
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(70, 1, .05, 4000), frameG = new THREE.Group(); frameG.matrixAutoUpdate = false; frameG.visible = false; scene.add(frameG);
 const panel = new Panel(); scene.add(panel.mesh); panel.mesh.matrixAutoUpdate = false;
 const balls = [0, 1].map(() => { const m = new THREE.Mesh(new THREE.SphereGeometry(.005, 12, 8), new THREE.MeshBasicMaterial({ color: 0xff7a00, depthTest: false, transparent: true, toneMapped: false })); m.renderOrder = 15; m.visible = false; scene.add(m); return m; });
-let home = null, sound = null;
-const S = { step: 'A', free: false, H: new THREE.Matrix4(), inv: new THREE.Matrix4(), J: new THREE.Matrix4(), moved: false, from: V(), base: 0, dy: 0, stand: null, still: 0, speed: 0, last: null, fade: 0, vis: 0, area: 'in', place: 0, turned: false, show: true, pts: {}, anchors: [], note: '', noteT: 0, held: new Set(), block: new Set(), edge: [], grip: new Map(), lost: false, touch: new Touch(), v: V() };
+const HANDS = { left: new Hand('left'), right: new Hand('right') }; for (const h of Object.values(HANDS)) scene.add(h.mesh);
+const beam = new THREE.Mesh(new THREE.CylinderGeometry(.0015, .0015, 1, 6).translate(0, .5, 0).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffb840, transparent: true, opacity: .8, toneMapped: false })); beam.matrixAutoUpdate = false; beam.visible = false; beam.renderOrder = 6; scene.add(beam);
+let home = null, sound = null, grab = null;
+const S = { step: 'A', free: false, H: new THREE.Matrix4(), inv: new THREE.Matrix4(), J: new THREE.Matrix4(), moved: false, from: V(), base: 0, dy: 0, lift: 0, fit: false, high: 0, stand: null, still: 0, speed: 0, last: null, fade: 0, vis: 0, area: 'in', place: 0, turned: false, show: true, pts: {}, anchors: [], note: '', noteT: 0, held: new Set(), block: new Set(), edge: [], grip: new Map(), lost: false, touch: new Touch(), v: V() };
 const setH = M => { S.H.copy(M); S.inv.copy(M).invert(); }, tell = (t, s = 5) => { S.note = t; S.noteT = s; };
 const beep = (f = 660, s = .12) => { if (!sound) return; const o = sound.createOscillator(), g = sound.createGain(); o.frequency.value = f; g.gain.setValueAtTime(.18, sound.currentTime); g.gain.exponentialRampToValueAtTime(.001, sound.currentTime + s); o.connect(g).connect(sound.destination); o.start(); o.stop(sound.currentTime + s); };
 const buzz = (i, p, ms) => { try { i.gamepad?.hapticActuators?.[0]?.pulse?.(p, ms)?.catch?.(() => {}); } catch { } };
-const backToReal = () => { S.J.identity(); S.moved = false; S.dy = 0; S.stand = null; S.vis = 0; };
+const backToReal = () => { S.J.identity(); S.moved = false; S.dy = S.lift = 0; S.fit = false; S.stand = null; S.vis = 0; };
 const realign = () => { S.step = S.free ? 'here' : 'A'; S.pts = {}; S.err = null; backToReal(); S.touch = new Touch(); for (const a of S.anchors) try { a.anchor?.delete(); } catch { } S.anchors = []; if (!S.free) localStorage.removeItem(STORE); frameG.visible = false; };
 const yawOf = m => { const f = V(0, 0, -1).transformDirection(m); return Math.atan2(-f.x, -f.z); };
 const turnAbout = (p, a) => new THREE.Matrix4().makeTranslation(p.x, 0, p.z).multiply(new THREE.Matrix4().makeRotationY(a)).multiply(new THREE.Matrix4().makeTranslation(-p.x, 0, -p.z));
@@ -49,9 +53,12 @@ function follow(frame, ref, head, dt, snap) {
 }
 const stick = v => Math.abs(v) < .15 ? 0 : Math.sign(v) * (Math.abs(v) - .15) / .85;
 const start0 = head => { if (!S.moved) { const r = head.clone().applyMatrix4(S.inv); S.base = S.free ? 0 : walk.floor(r.x, r.z) ?? 0; S.moved = true; } S.from.copy(head); };
+const EYE = 'quest-father-eye', LOW = .9, TALL = 2.3, RISE = .6;
+function raise(to, eye) { const d = THREE.MathUtils.clamp(to, LOW, TALL) - eye; S.lift += d; S.J.premultiply(new THREE.Matrix4().makeTranslation(0, d, 0)); return d; }
+function fitHeight(head) { if (S.fit) return; S.fit = true; const eye = head.clone().applyMatrix4(S.inv).y - S.base, kept = +localStorage.getItem(EYE); if (kept || eye < 1.45 || eye > 2) raise(kept || 1.65, eye + S.lift); }
 function goTo(head, headM, x, z, yaw) {
   start0(head); const r = head.clone().applyMatrix4(S.inv), a = yaw === undefined ? 0 : yaw - yawOf(S.inv.clone().multiply(headM)), J = turnAbout(r, a); S.dy = (walk.floor(x, z) ?? 0) - S.base;
-  S.J.makeTranslation(x - r.x, S.dy, z - r.z).multiply(J); S.vis = 0;
+  S.J.makeTranslation(x - r.x, S.dy + S.lift, z - r.z).multiply(J); fitHeight(head); S.vis = 0;
 }
 
 let last = 0; const m4 = new THREE.Matrix4();
@@ -59,17 +66,19 @@ function tick(t, frame) {
   if (!frame) return;
   const dt = Math.min(.1, Math.max(.001, (t - last) / 1000)); last = t; renderer.info.reset();
   const session = frame.session, ref = renderer.xr.getReferenceSpace(), vp = frame.getViewerPose(ref), src = [...session.inputSources], hands = []; balls.forEach(b => { b.visible = false; });
-  S.lost = !vp || vp.emulatedPosition || session.visibilityState === 'hidden'; if (!vp) { S.vis = 0; frameG.visible = false; renderer.render(scene, cam); return; }
+  S.lost = !vp || vp.emulatedPosition || session.visibilityState === 'hidden'; if (!vp) { if (grab?.hold) { grab.hold = null; grab.save(); } S.vis = 0; frameG.visible = false; renderer.render(scene, cam); return; }
   const headM = new THREE.Matrix4().fromArray(vp.transform.matrix), head = V().setFromMatrixPosition(headM); let left = null;
-  src.forEach((i, n) => { const p = frame.getPose(i.targetRaySpace, ref); if (!p) return; m4.fromArray(p.transform.matrix); const tip = V(0, 0, i.hand ? 0 : -.05).applyMatrix4(m4); if (i.hand && frame.getJointPose) { const j = frame.getJointPose(i.hand.get('index-finger-tip'), ref); if (j) tip.set(j.transform.position.x, j.transform.position.y, j.transform.position.z); } hands.push({ i, tip }); if (balls[n] && ['A', 'B', 'check'].includes(S.step)) { balls[n].visible = true; balls[n].position.copy(tip); } if (i.handedness === 'left') left = m4.clone(); });
-  let press = S.edge.length > 0, a = false, b = false, x = false, y = false, redo = 0, fast = false; S.edge.length = 0; const L = [0, 0], R = [0, 0];
-  for (const { i } of hands) {
-    const B = i.gamepad?.buttons || [], A = i.gamepad?.axes || [], k = i.handedness, was = S.grip.get(k) || {}, now = { a: !!B[4]?.pressed, b: !!B[5]?.pressed, g: B[1]?.pressed ? (was.g || 0) + dt : 0 };
-    if (now.a && !was.a) k === 'left' ? x = true : a = true; if (now.b && !was.b) k === 'left' ? y = true : b = true; if (now.g > 2 && (was.g || 0) <= 2) realign(); redo = Math.max(redo, now.g); S.grip.set(k, now);
-    const T = k === 'left' ? L : R; T[0] = stick(A[2] || 0); T[1] = stick(A[3] || 0); if (B[0]?.pressed || S.held.has(i)) fast = true;
+  src.forEach((i, n) => { const p = frame.getPose(i.targetRaySpace, ref); if (!p) return; m4.fromArray(p.transform.matrix); const tip = V(0, 0, i.hand ? 0 : -.05).applyMatrix4(m4); if (i.hand && frame.getJointPose) { const j = frame.getJointPose(i.hand.get('index-finger-tip'), ref); if (j) tip.set(j.transform.position.x, j.transform.position.y, j.transform.position.z); } hands.push({ i, tip }); if (balls[n] && ['A', 'B', 'check'].includes(S.step)) { balls[n].visible = true; balls[n].position.copy(tip); } const h = hands.at(-1); h.ray = m4.clone(); h.grip = h.ray; const gp = i.gripSpace && frame.getPose(i.gripSpace, ref); if (gp) h.grip = new THREE.Matrix4().fromArray(gp.transform.matrix); if (i.handedness === 'left') left = m4.clone(); });
+  let press = S.edge.length > 0, a = false, b = false, x = false, y = false, redo = 0, fast = false, tall = false; S.edge.length = 0; const L = [0, 0], R = [0, 0];
+  const chair = !!grab && (grab.on || !!grab.hold); let push = 0, spin = 0;
+  for (const h of hands) {
+    const { i } = h;    const B = i.gamepad?.buttons || [], A = i.gamepad?.axes || [], k = i.handedness, was = S.grip.get(k) || {}, now = { a: !!B[4]?.pressed, b: !!B[5]?.pressed, g: B[1]?.pressed ? (was.g || 0) + dt : 0, t: !!B[0]?.pressed, q: i.hand ? S.held.has(i) : !!B[1]?.pressed, c: !!B[1]?.pressed && (was.c || chair) };
+    h.pull = !i.hand && now.t && !was.t; h.squeeze = now.q; h.fresh = now.q && !was.q;
+    if (now.a && !was.a) k === 'left' ? x = true : a = true; if (now.b && !was.b) k === 'left' ? y = true : b = true; if (now.c || grab?.hold) now.g = 0; if (now.g > 2 && (was.g || 0) <= 2) realign(); redo = Math.max(redo, now.g); S.grip.set(k, now);
+    const T = k === 'left' ? L : R; T[0] = stick(A[2] || 0); T[1] = stick(A[3] || 0); if (k === 'left') { fast = !!B[3]?.pressed; tall = !i.hand && !!B[0]?.pressed; }
   }
   let title = '', text = [], bar = 0;
-  if (S.step === 'here') { const p = PLACES[+$('place').value || 0]; setH(new THREE.Matrix4().makeTranslation(head.x, 0, head.z).multiply(new THREE.Matrix4().makeRotationY(yawOf(headM) - p.yaw)).multiply(new THREE.Matrix4().makeTranslation(-p.x, 0, -p.z))); S.place = +$('place').value || 0; S.step = 'ready'; goTo(head, headM, p.x, p.z, p.yaw); const e = yawOf(headM); pin(frame, ref, 'A', head.clone().setY(0)); pin(frame, ref, 'B', V(head.x - Math.sin(e) * 1.5, 0, head.z - Math.cos(e) * 1.5)); press = false; }
+  if (S.step === 'here') { if (S.lost) { renderer.render(scene, cam); return; } const p = PLACES[+$('place').value || 0]; setH(new THREE.Matrix4().makeTranslation(head.x, 0, head.z).multiply(new THREE.Matrix4().makeRotationY(yawOf(headM) - p.yaw)).multiply(new THREE.Matrix4().makeTranslation(-p.x, 0, -p.z))); S.place = +$('place').value || 0; S.step = 'ready'; goTo(head, headM, p.x, p.z, p.yaw); const e = yawOf(headM); pin(frame, ref, 'A', head.clone().setY(0)); pin(frame, ref, 'B', V(head.x - Math.sin(e) * 1.5, 0, head.z - Math.cos(e) * 1.5)); press = false; }
   else if (['A', 'B', 'check'].includes(S.step)) {
     const id = S.step === 'A' ? 'cA' : S.step === 'B' ? 'cB' : 'cC', c = corner($(id).value), h = hands.find(h => S.held.has(h.i) && !S.block.has(h.i));
     title = S.step === 'check' ? `Check: corner ${c.id}` : `${S.step === 'A' ? 1 : 2} of 2: corner ${c.id}`; text = [c.n, `Put the orange ball on ${c.how}. Hold the trigger and keep still.`]; if (S.step === 'check') text.push('Or press A to go on without the check.');
@@ -90,9 +99,13 @@ function tick(t, frame) {
   else if (S.step === 'restoring') { title = 'Finding the last line-up'; text = ['Look around slowly.', 'Hold the side button for 2 seconds to line up again instead.']; if (follow(frame, ref, head, dt, true) === 'ok') { S.step = 'ready'; tell('Found the last line-up. Hold the side button for 2 seconds if it looks wrong.', 8); } else if (performance.now() - S.t0 > 20000) realign(); }
   if (S.step === 'ready') {
     const f = follow(frame, ref, head, dt, false); if (f === 'few') { S.fewT = (S.fewT || 0) + dt; if (S.fewT > 2) S.lost = true; } else S.fewT = 0;
+    if (chair && a) { tell(grab.next(), 2); beep(880); a = false; } if (chair && b) { grab.back(); tell('The chair is back in its place', 3); beep(440); b = false; }
+    if (grab?.hold) { spin = R[0]; push = -R[1]; R[0] = 0; }
     if (a) { S.place = S.moved ? (S.place + 1) % PLACES.length : 0; const p = PLACES[S.place]; goTo(head, headM, p.x, p.z, p.yaw); tell(p.n, 3); beep(880); }
     if (b) { if (S.free) { const p = PLACES[S.place = 0]; goTo(head, headM, p.x, p.z, p.yaw); } else backToReal(); beep(440); tell(S.free ? PLACES[0].n : 'Back on the real walls', 3); } if (x) S.show = !S.show; if (y) { setStyle((home.style + 1) % STYLES.length); S.vis = 0; beep(740); tell(STYLES[home.style].n, 3); }
-    const want = Math.hypot(L[0], L[1]);
+    if (tall && Math.abs(L[1]) > .2 && !S.lost) { if (S.moved) { raise(S.high - L[1] * RISE * dt, S.high); S.fit = true; S.keep = true; } else tell('On the real walls your height is your own. Walk by stick first, then set it.', 3); }
+    if (S.keep && !tall) { S.keep = false; localStorage.setItem(EYE, S.high.toFixed(2)); }
+    const want = tall ? 0 : Math.hypot(L[0], L[1]);
     if (want > 0 && !S.lost) {
       start0(head); const pv = head.clone().applyMatrix4(S.inv).applyMatrix4(S.J), yaw = yawOf(S.J.clone().multiply(S.inv).multiply(headM)), v = (fast ? FAST : SPEED) * Math.min(1, want) / want * dt, dx = (L[0] * Math.cos(yaw) + L[1] * Math.sin(yaw)) * v, dz = (-L[0] * Math.sin(yaw) + L[1] * Math.cos(yaw)) * v, [nx, nz] = walk.step(pv.x, pv.z, dx, dz);
       S.J.premultiply(m4.makeTranslation(nx - pv.x, 0, nz - pv.z)); S.stand = null;
@@ -100,15 +113,30 @@ function tick(t, frame) {
     if (Math.abs(R[0]) > .5) { if (!S.turned) { S.turned = true; start0(head); const pv = head.clone().applyMatrix4(S.inv).applyMatrix4(S.J); S.J.premultiply(turnAbout(pv, -Math.sign(R[0]) * TURN)); } } else if (Math.abs(R[0]) < .2) S.turned = false;
     S.v.copy(head).applyMatrix4(S.inv).applyMatrix4(S.J);
     if (S.moved) { const y = walk.floor(S.v.x, S.v.z); if (y !== null) { const d = y - S.base - S.dy, s = Math.sign(d) * Math.min(Math.abs(d), Math.max(Math.abs(d) * 10, .15) * dt); S.dy += s; S.J.premultiply(m4.makeTranslation(0, s, 0)); S.v.y += s; } }
+    S.high = S.v.y - S.base - S.dy;
     const sp = S.last ? Math.hypot(head.x - S.last.x, head.z - S.last.z) / dt : 0; S.speed += (Math.min(sp, 3) - S.speed) * Math.min(1, dt / .25); S.last = head.clone(); let to = 1;
     if (S.moved) { const d = Math.hypot(head.x - S.from.x, head.z - S.from.z); to = 1 - THREE.MathUtils.smoothstep(d, .45, .75); if (to < .5) { title = 'You walked'; text = ['Showing the real room. Push the stick to go on from here.']; } }
     else { S.stand ||= head.clone(); const d = Math.hypot(head.x - S.stand.x, head.z - S.stand.z); if (S.speed < .12) S.still += dt; else S.still = 0; if (S.still > .6) S.stand.copy(head); to = d > .35 || S.speed > .35 ? .4 : 1; }
     S.fade = to < S.fade ? Math.max(to, S.fade - dt * 4) : Math.min(to, S.fade + dt * 1.5); if (S.lost) { S.fade = S.vis = 0; title = 'Position lost'; text = ['Showing the real room. Stand still and look around slowly.']; }
-    if (!title) { title = S.moved ? 'Moving by joystick' : 'On the real walls'; text = ['Left stick: walk (trigger: faster). Right stick: turn.', S.moved ? `A: next place. B: ${S.free ? 'living room' : 'back to the real place'}.` : 'A: jump to a place. Walk slowly: you see the real room through it.', 'Y: drawing style. X: hide this. Side button, 2 seconds: start again.']; }
+    if (grab && !S.lost && S.fade > .5 && S.drawn) {
+      const K = new THREE.Matrix4().multiplyMatrices(S.J, S.inv), own = hands.some(h => h.i.hand), ev = grab.step(hands.map(h => { const m = K.clone().multiply(h.ray); return { side: h.i.handedness, o: V().setFromMatrixPosition(m), d: V(0, 0, -1).transformDirection(m), g: V().setFromMatrixPosition(h.grip).applyMatrix4(K), pull: h.pull, squeeze: h.squeeze, fresh: h.fresh }; }), dt, spin, -push);
+      for (const e of ev) { beep(e === 'left' ? 440 : e === 'dropped' ? 550 : 760, .07); for (const h of hands) if (e !== 'left' && (h.squeeze || h.pull)) buzz(h.i, .4, 40); } if (own && ev.includes('dropped')) grab.on = false;
+      if (!title && !tall && (grab.on || grab.hold)) { title = grab.hold ? 'Moving the chair' : 'Chair chosen'; text = grab.hold ? ['Move your hand. With both hands squeezed, turn them like a wheel to turn it.', 'Right stick: turn it, or bring it closer.'] : ['Squeeze a side button to move it, both to turn it.', 'A: next colour. B: put it back. Right trigger: done.']; }
+      else if (!title && !tall && grab.aim >= 0) { title = 'Woven chair'; text = own ? ['Pinch to move it.'] : ['Pull the right trigger to choose it.']; }
+    } else if (grab?.hold) { grab.hold = null; grab.save(); }
+    if (!title && tall && S.moved) { title = `Eye height ${S.high.toFixed(2)} m`; text = ['Push the left stick up or down. It is kept for next time.']; }
+    if (!title) { title = S.moved ? 'Moving by joystick' : 'On the real walls'; text = ['Left stick: walk (press it in: faster). Right stick: turn.', 'Hold the left trigger and push the left stick up or down: your height.', S.moved ? `A: next place. B: ${S.free ? 'living room' : 'back to the real place'}.` : 'A: jump to a place. Walk slowly: you see the real room through it.', 'Y: drawing style. X: hide this. Side button, 2 seconds: start again.']; }
   }
   if (S.noteT > 0) { S.noteT -= dt; text = [S.note, ...text.slice(0, 1)]; } if (redo > .3) bar = Math.min(1, redo / 2);
   S.vis = Math.min(1, S.vis + dt * 4); const o = S.fade * S.vis; frameG.visible = !!home && S.step === 'ready' && o > .002; S.drawn = frameG.visible;
-  if (frameG.visible) { frameG.matrix.copy(S.H).multiply(m4.copy(S.J).invert()); frameG.matrixWorldNeedsUpdate = true; S.area = area(S.v.x, S.v.z, S.area); home.near(S.light > 1 ? null : S.area, S.v.x, S.v.z); home.U.uFade.value = o; home.U.uTime.value = t / 1000 % 1000; }
+  if (frameG.visible) { frameG.matrix.copy(S.H).multiply(m4.copy(S.J).invert()); frameG.matrixWorldNeedsUpdate = true; S.area = area(S.v.x, S.v.z, S.area); home.near(S.light > 1 ? null : S.area, S.v.x, S.v.z, S.v.y); home.fine.on = !S.light; home.tick(dt); home.U.uFade.value = o; home.U.uTime.value = t / 1000 % 1000; }
+  beam.visible = false; for (const h of Object.values(HANDS)) h.mesh.visible = false;
+  if (S.drawn && o > .5) for (const h of hands) {
+    const M = HANDS[h.i.handedness]; if (!M) continue; const B = h.i.gamepad?.buttons || [];
+    if (h.i.hand && frame.getJointPose) M.track(n => { const s = h.i.hand.get(n), p = s && frame.getJointPose(s, ref); return p ? new THREE.Matrix4().fromArray(p.transform.matrix) : null; });
+    else M.pose(h.grip, .12 + .75 * (B[0]?.value || +!!B[0]?.pressed), .34 + .6 * (B[1]?.value || +!!B[1]?.pressed), B.slice(3).some(b => b?.touched || b?.pressed) ? .7 : .25, dt);
+    if (h.i.handedness === 'right' && grab && S.step === 'ready' && !grab.hold) { const m = new THREE.Matrix4().multiplyMatrices(S.J, S.inv).multiply(h.ray), l = grab.hit(V().setFromMatrixPosition(m), V(0, 0, -1).transformDirection(m)); if (l > .12 && l < 7) { beam.visible = true; beam.matrix.copy(h.ray).multiply(new THREE.Matrix4().makeTranslation(0, 0, -.06)).multiply(new THREE.Matrix4().makeScale(1, 1, l - .06)); beam.matrixWorldNeedsUpdate = true; } }
+  }
   panel.mesh.visible = S.show || S.step !== 'ready' || S.noteT > 0 || S.lost || (S.moved && S.fade < .5); panel.set(title, text, bar);
   if (left) panel.mesh.matrix.multiplyMatrices(left, m4.makeRotationX(-.7).setPosition(0, .10, -.02)); else panel.mesh.matrix.multiplyMatrices(headM, m4.makeTranslation(0, -.22, -.7)); panel.mesh.matrixWorldNeedsUpdate = true;
   renderer.render(scene, cam); S.calls = renderer.info.render.calls; S.tris = renderer.info.render.triangles; S.ms = (S.ms || 14) + (dt * 1000 - (S.ms || 14)) * .02;
@@ -133,8 +161,8 @@ async function start(free) {
 }
 for (const [i, p] of PLACES.entries()) $('place').add(new Option(p.n, i));
 let ok = false, mode = '', flat = null; const gate = () => { $('any').disabled = !(mode && home && $('safe').checked); $('go').disabled = !(ok && home && $('safe').checked); $('walk').disabled = !flat; }; $('walk').onclick = () => { say(''); flat.start($('place').selectedIndex); }; $('go').onclick = () => start(false); $('any').onclick = () => start(true); $('safe').onchange = gate;
-say('Loading the house'); window.app = { S, renderer, start, realign, goTo, walk, scene, THREE, PLACES, STYLES, setStyle, get home() { return home; } };
-const can = m => navigator.xr ? navigator.xr.isSessionSupported(m).catch(() => false) : false; ok = !!await can('immersive-ar'); mode = ok ? 'immersive-ar' : await can('immersive-vr') ? 'immersive-vr' : ''; document.body.classList.toggle('noxr', !mode); document.body.classList.toggle('noreal', !ok); try { home = await loadFather(say); frameG.add(home); setStyle($('style').selectedIndex); flat = makeFlat({ S, home, renderer, scene, cam, frameG, panel, walk, PLACES, area, setStyle }); window.app.flat = flat; say(''); } catch (e) { say(`The house did not load (${e.message}). Reload this page.`); throw e; } gate();
+say('Loading the house'); window.app = { S, renderer, start, realign, goTo, walk, scene, THREE, PLACES, STYLES, setStyle, HANDS, beam, get home() { return home; }, get grab() { return grab; } };
+const can = m => navigator.xr ? navigator.xr.isSessionSupported(m).catch(() => false) : false; ok = !!await can('immersive-ar'); mode = ok ? 'immersive-ar' : await can('immersive-vr') ? 'immersive-vr' : ''; document.body.classList.toggle('noxr', !mode); document.body.classList.toggle('noreal', !ok); try { home = await loadFather(say); frameG.add(home); grab = new Grab(home.item, home.item.children, walk, home.itemU.uGlow, home.itemU.uTint); setStyle($('style').selectedIndex); flat = makeFlat({ S, home, renderer, scene, cam, frameG, panel, walk, PLACES, area, setStyle }); window.app.flat = flat; say(''); } catch (e) { say(`The house did not load (${e.message}). Reload this page.`); throw e; } gate();
 if (!window.isSecureContext) say('A headset needs the https address of this page.');
 if (fake) {
   document.body.classList.add('sim'); await fake.stage($('stage'), renderer, window.app); await start(!Q.has('corners')); const ax = () => { const k = c => fake.keys.has(c) ? 1 : 0; fake.inputs[0].gamepad.axes[2] = k('ArrowRight') - k('ArrowLeft'); fake.inputs[0].gamepad.axes[3] = k('ArrowDown') - k('ArrowUp'); fake.inputs[1].gamepad.axes[2] = k('KeyE') - k('KeyQ'); };

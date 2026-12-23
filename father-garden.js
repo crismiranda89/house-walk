@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 const SUN = 'normalize(vec3(-.426,.669,.609))';
-const EYE = 'vec3 eye=-(transpose(mat3(modelViewMatrix))*modelViewMatrix[3].xyz);';
-const END = `vec3 fin(vec3 c, float l, float k, float d, vec3 v, vec2 q, float e){
+export const EYE = 'vec3 eye=-(transpose(mat3(modelViewMatrix))*modelViewMatrix[3].xyz);';
+export const END = `vec3 fin(vec3 c, float l, float k, float d, vec3 v, vec2 q, float e){
 #if STYLE==0
  c*=l*mix(vec3(.50,.56,.62),vec3(1.10,1.04,.92),k); return mix(sky(vec3(v.x,.03,v.z))*.9,c,exp(-max(d-30.,0.)/900.));
 #else

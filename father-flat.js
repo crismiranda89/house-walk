@@ -13,7 +13,7 @@ export function makeFlat({ S, home, renderer, scene, cam, frameG, panel, walk, P
     if (m > .05) { const v = (k('ShiftLeft', 'ShiftRight') ? RUN : touch ? 2.6 : WALK) * Math.min(1, m) / m * dt, c = Math.cos(F.yaw), s = Math.sin(F.yaw); [F.x, F.z] = walk.step(F.x, F.z, (a * c + b * s) * v, (-a * s + b * c) * v); }
     const y = walk.floor(F.x, F.z); if (y !== null) F.y += (y - F.y) * Math.min(1, dt * 12);
     fit(); cam.position.set(F.x, F.y + EYE, F.z); cam.rotation.set(F.pitch, F.yaw, 0, 'YXZ'); cam.updateMatrixWorld();
-    S.area = area(F.x, F.z, S.area); home.garden.scale1 = F.light > 1 ? .3 : F.light ? .5 : 1; home.near(F.light > 1 ? null : S.area, F.x, F.z); home.U.uFade.value = 1; home.U.uTime.value = t / 1000 % 1000;
+    S.area = area(F.x, F.z, S.area); home.garden.scale1 = F.light > 1 ? .3 : F.light ? .5 : 1; home.near(F.light > 1 ? null : S.area, F.x, F.z, F.y + EYE); home.fine.on = !F.light; home.tick(dt); home.U.uFade.value = 1; home.U.uTime.value = t / 1000 % 1000;
     renderer.info.reset(); renderer.render(scene, cam); S.calls = renderer.info.render.calls; S.tris = renderer.info.render.triangles;
   }
   function tick(t) {
