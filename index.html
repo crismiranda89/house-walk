@@ -1,0 +1,30 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>Father's house</title>
+<style>
+:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;font:17px/1.5 system-ui,sans-serif;background:#f4f3f0;color:#1d2226}
+main{max-width:1020px;margin:0 auto;padding:32px 24px 60px}h1{font-size:32px;margin:0 0 6px;line-height:1.2}p{margin:0 0 16px;max-width:62ch}
+.cols{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:32px;align-items:start}@media(max-width:760px){.cols{grid-template-columns:1fr}}
+svg{width:100%;background:#fff;border:1px solid #d8d5ce;border-radius:8px}label{display:block;margin:0 0 14px}select{display:block;width:100%;font:inherit;padding:10px;margin-top:4px;border:1px solid #aaa69c;border-radius:8px;background:#fff;color:inherit}
+.ck{display:flex;gap:12px;align-items:flex-start}.ck input{width:24px;height:24px;flex:none;margin:1px 0 0}
+button{font:600 18px system-ui;padding:14px 22px;border-radius:8px;border:1px solid #1d2226;background:#1d2226;color:#fff;cursor:pointer}button:disabled{opacity:.4;cursor:default}button.q{background:none;color:#1d2226}
+.row{display:flex;gap:12px;flex-wrap:wrap;margin:20px 0 10px}#msg{min-height:1.5em;color:#7a3b00}
+#stage{position:fixed;inset:0;display:none;background:#000}#stage canvas{position:absolute;inset:0;width:100%!important;height:100%!important}body.sim #stage{display:block}body.sim main{display:none}
+#keys{position:absolute;left:12px;bottom:12px;background:rgba(16,20,24,.85);color:#fff;padding:8px 14px;border-radius:8px;font-size:14px}
+h2{font-size:21px;margin:0 0 8px}.small{font-size:15px;color:#4c545a}details{margin-top:20px}summary{cursor:pointer;font-weight:600;padding:10px 0}[hidden]{display:none!important}
+.noxr .xr,.noreal .real{display:none}body:not(.noxr) .xr0{display:none}
+#flat{position:fixed;inset:0;background:#b9c6d0;outline:none;touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden}#flat canvas{position:absolute;inset:0;width:100%!important;height:100%!important;display:block;cursor:grab;touch-action:none}body.flat{overflow:hidden}body.flat main{display:none}
+#bar{position:absolute;top:calc(12px + env(safe-area-inset-top));left:12px;right:12px;display:flex;gap:8px;z-index:2;pointer-events:none}#bar>*{pointer-events:auto;width:auto;min-width:0;margin:0;min-height:44px;font:600 16px system-ui;padding:8px 12px;border-radius:8px;border:0;background:rgba(16,20,24,.82);color:#fff}#bar select{flex:0 1 220px;text-overflow:ellipsis}#bar button{margin-left:auto;flex:none}@media(max-width:480px){#bar>*{font-size:15px;padding:8px}#bar select{flex:1 1 0}}#bar option{color:#1d2226;background:#fff}
+#pad{position:absolute;left:24px;bottom:calc(28px + env(safe-area-inset-bottom));width:124px;height:124px;border-radius:50%;background:rgba(16,20,24,.34);border:2px solid rgba(255,255,255,.7);z-index:2;touch-action:none;display:none}.touch #pad{display:block}#knob{position:absolute;left:36px;top:36px;width:48px;height:48px;border-radius:50%;background:rgba(255,255,255,.9);pointer-events:none}
+</style><script type="importmap">{"imports":{"three":"./vendor/three/core/three.module.js"}}</script></head><body>
+<main><h1>Father's house</h1><p>The house, the garden and the pool at real size, on a computer, a phone or a VR headset. The house and pool come from the drawings and the plan for the garden, so parts may differ from what is built.</p>
+<div class="cols"><div><label>Start in the<select id="place"></select></label><label>Drawing style<select id="style"></select></label>
+<div class="row"><button id="walk" disabled>Walk on this screen</button></div><div id="msg" role="status"></div>
+<p class="small">Computer: drag to look, W A S D or the arrows to walk, Shift to run, N for the next place, Y for the next style. Phone: drag to look, use the circle to walk.</p></div>
+<div><h2>VR headset</h2><p class="small xr0">Open this page in the headset's own browser to stand inside the house.</p>
+<div class="xr"><label class="ck"><input type="checkbox" id="safe"><span>Someone is with me and the floor around me is clear. I stand still while I use the joystick.</span></label>
+<div class="row"><button id="any" disabled>Start in the headset</button></div><p class="small">Left joystick: walk. Right joystick: turn. A: next place. Y: next style.</p>
+<details class="real"><summary>Put it on the real walls</summary><p class="small" style="margin-top:12px">Only inside the real house: touch two numbered corners and the model sits on the walls.</p><svg id="plan" role="img" aria-label="Floor plan with the corners you can touch"></svg>
+<label style="margin-top:16px">First corner<select id="cA"></select></label><label>Second corner<select id="cB"></select></label><label>Corner to check with<select id="cC"></select></label>
+<div class="row"><button id="go" disabled>Start on the real walls</button></div></details></div><button class="q" id="sim" hidden>Try on this computer</button></div></div><p class="small" style="margin-top:36px"><a href="credits.html">Credits</a></p></main>
+<div id="flat" tabindex="-1" hidden><div id="bar"><select id="fplace" aria-label="Place"></select><select id="fstyle" aria-label="Drawing style"></select><button id="fclose">Close</button></div><div id="pad" aria-label="Walk"><div id="knob"></div></div></div>
+<div id="stage"><div id="keys">Drag to look. Arrow keys: joystick. Q E: turn. N: next place. W A S D: really walk.</div></div>
+<script type="module" src="father-main.js"></script></body></html>
