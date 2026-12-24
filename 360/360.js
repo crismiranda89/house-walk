@@ -173,8 +173,9 @@ $('go').onclick = async () => {
     await start();
   } catch (e) { say(e.message); }
 };
+const WANT = new URLSearchParams(location.hash.slice(1)).get('spot');      // #spot=pool: the walking page links to the nearest place
 async function start() {
-  $('login').hidden = true; $('login').style.display = 'none'; $('depth').disabled = false; requestAnimationFrame(flat); await go(0);
+  $('login').hidden = true; $('login').style.display = 'none'; $('depth').disabled = false; requestAnimationFrame(flat); await go(Math.max(0, find(WANT, lights[0])));
   if (navigator.xr && await navigator.xr.isSessionSupported('immersive-vr')) $('vr').disabled = false;
 }
 setInterval(() => { if (HOME && session && st.frames) { get('/note?' + new URLSearchParams({ fps: Math.round(st.frames / 5), late: st.late, depth: +depth, spot: cur })).catch(() => {}); } st.frames = st.late = 0; }, 5000);
