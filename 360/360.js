@@ -3,9 +3,9 @@ const $ = id => document.getElementById(id), canvas = $('c'), say = t => { $('ms
 const gl = canvas.getContext('webgl2', { antialias: true, alpha: false });
 const CELL = 8, LEAN = .3, EYE = 1.6, FACES = ['front', 'right', 'back', 'left', 'up', 'down'];
 const BASE = [[0, 0, -1, 1, 0, 0, 0, 1, 0], [1, 0, 0, 0, 0, 1, 0, 1, 0], [0, 0, 1, -1, 0, 0, 0, 1, 0], [-1, 0, 0, 0, 0, -1, 0, 1, 0], [0, 1, 0, 1, 0, 0, 0, 0, 1], [0, -1, 0, 1, 0, 0, 0, 0, -1]];
-const HOME = false, V = '?v=816681b4';      // the public copy (spots/public.py) has HOME = false: no code, no notes to the Mac, addresses next to the page
+const HOME = false, V = '?v=ad0be5a0';      // the public copy (spots/public.py) has HOME = false: no code, no notes to the Mac, addresses next to the page
 if (!gl) { say('This browser cannot show 3D pictures. Try Chrome, Edge, Safari or the headset browser.'); throw Error('no WebGL 2'); }
-let code = '', spots = [], places = [], lights = [], tip = null, cur = -1, lift = 0, session = null, space = null, home = null, yaw = 0, fade = 1, going = null, aimed = -1;
+let code = '', spots = [], places = [], lights = [], layouts = [], layout = '', tip = null, cur = -1, lift = 0, session = null, space = null, home = null, yaw = 0, fade = 1, going = null, aimed = -1;
 const st = { frames: 0, t: 0, late: 0, head: 0, eye: 0 };
 
 function prog(vs, fs) {
@@ -72,12 +72,13 @@ function draw(proj, f, r, u, eye) {
 let rays = [];
 /** the circle on the floor for spot i, seen from the spot we are on: true direction, never further than 4 m; circles closer than 24 degrees are moved apart */
 let marks = [], marksOf = null;
-const reach = i => i !== cur && spots[i].light === spots[cur].light;      // a circle leads to another place in the same light
+let ways = [], waysOf = null;
+const reach = i => { const k = cur + '/' + layout; if (waysOf !== k) { waysOf = k; ways = places.filter(p => p !== spots[cur].spot).map(p => near(p, spots[cur].light)); } return ways.includes(i); };      // a circle leads to another place, in the same light if it was taken there, with the chosen layout
 function markAt(i) {
-  if (marksOf !== cur + '/' + spots.length) {
+  if (marksOf !== cur + '/' + layout) {
     const a = spots[cur].at, m = spots.map((s, k) => { const x = s.at[0] - a[0], z = s.at[2] - a[2]; return { k, w: Math.atan2(x, -z), n: Math.min(4, Math.max(1.8, Math.hypot(x, z))) }; }).filter(x => reach(x.k));
     for (let r = 0; r < 40; r++) for (const p of m) for (const q of m) if (p.k < q.k) { const d = Math.atan2(Math.sin(q.w - p.w), Math.cos(q.w - p.w)), miss = .42 - Math.abs(d); if (miss > 0) { const g = (d < 0 ? -1 : 1) * miss / 2; p.w -= g; q.w += g; } }
-    marks = []; for (const x of m) marks[x.k] = [Math.sin(x.w) * x.n, lift - EYE, -Math.cos(x.w) * x.n]; marksOf = cur + '/' + spots.length;
+    marks = []; for (const x of m) marks[x.k] = [Math.sin(x.w) * x.n, lift - EYE, -Math.cos(x.w) * x.n]; marksOf = cur + '/' + layout;
   }
   return marks[i];
 }
@@ -103,18 +104,30 @@ async function go(i) {
     if (m.n > ordered) { const ix = new Uint32Array(m.n * 6); for (let q = 0, k = 0; q < m.n; q++) { const v = q * 4; ix[k++] = v; ix[k++] = v + 2; ix[k++] = v + 1; ix[k++] = v + 1; ix[k++] = v + 2; ix[k++] = v + 3; } gl.bindVertexArray(shape); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ix, gl.STATIC_DRAW); gl.bindVertexArray(null); ordered = m.n; }
     await nextFrame(); parts = m.runs.map(r => ({ ...r, size: m.size >> r.layer }));
     const first = cur < 0; cur = i; aimed = -1; lift = EYE - (spots[i].floor || EYE); look.eye = [0, lift, 0]; if (first) { look.yaw = spots[i].yaw; yaw = spots[i].yaw; }
-    const s = spots[i], on = (row, all, v) => [...$(row).children].forEach((b, k) => { b.classList.toggle('a', all[k] === v); b.setAttribute('aria-pressed', all[k] === v); }); on('spots', places, s.spot); on('lights', lights, s.light); say(name(s));
+    const s = spots[i]; if (choice(s.spot)) layout = s.layout;      // not every light was taken with every layout: the buttons show what you see
+    const on = (row, all, v) => [...$(row).children].forEach((b, k) => { b.classList.toggle('a', all[k] === v); b.setAttribute('aria-pressed', all[k] === v); }); on('spots', places, s.spot); on('lights', lights, s.light); const has = lightsAt(s.spot); [...$('lights').children].forEach((b, k) => { b.style.display = has.length > 1 && has.includes(lights[k]) ? '' : 'none'; }); on('layouts', layouts, layout); say(name(s));
     await fadeTo(1); if (HOME || session) ahead();
   } catch (e) { say(e.message); fade = 1; }
   going = null;
 }
 /** loads what can be next, so going there is quick; in public only in the headset, to spare mobile data */
-function ahead() { const s = spots[cur]; s && spots.forEach((o, k) => { if (o.spot === s.spot || o.light === s.light) load(k).catch(() => {}); }); }
-const name = s => s.label + (s.lightLabel ? ', ' + s.lightLabel.toLowerCase() : ''), find = (spot, light) => spots.findIndex(s => s.spot === spot && s.light === light);
+function ahead() { const s = spots[cur]; s && spots.forEach((o, k) => { if (o.spot === s.spot ? o.light === s.light || o.layout === s.layout : reach(k)) load(k).catch(() => {}); }); }
+const name = s => s.label + (s.lightLabel ? ', ' + s.lightLabel.toLowerCase() : '') + (choice(s.spot) ? ', layout ' + s.layoutLabel : '');
+const choice = spot => new Set(spots.filter(s => s.spot === spot).map(s => s.layout)).size > 1;      // terrace and pool exist with one layout only
+/** a place in a light, with the chosen layout if it was taken with it */
+const find = (spot, light, lay = layout) => { const all = spots.map((s, i) => i).filter(i => spots[i].spot === spot && spots[i].light === light); return all.find(i => spots[i].layout === lay) ?? all[0] ?? -1; };
+/** the same, but a place that was not taken in this light opens in the first light it has */
+const near = (spot, light) => { const i = find(spot, light); return i >= 0 ? i : find(spot, spots.find(s => s.spot === spot)?.light); };
+const lightsAt = spot => lights.filter(l => find(spot, l) >= 0);
+/** another layout, looking the same way; from a place that has only one, to the living room; in the first light it was taken in, if not in this one */
+function rearrange(v) {
+  if (going || cur < 0) return; const s = spots[cur], p = choice(s.spot) ? s.spot : places.find(choice), i = [s.light, ...lights].map(l => find(p, l, v)).find(k => k >= 0 && spots[k].layout === v) ?? -1; if (i < 0) return;
+  layout = v; tip = { sign: spots[i].layoutSign, end: performance.now() + 2500 }; if (i !== cur) return go(i);
+}
 /** the same place in another light: you keep looking the same way */
 function relight(light) { const i = find(spots[cur].spot, light); if (going || i < 0 || i === cur) return; tip = { sign: spots[i].lightSign, end: performance.now() + 2500 }; return go(i); }
 
-let was = false, snapped = false, bDown = 0;
+let was = false, moved = false, snapped = false, bDown = 0;
 function onXR(t, xf) {
   session.requestAnimationFrame(onXR); st.frames++; if (st.t && t - st.t > 1000 / 60) st.late++; st.t = t;
   const layer = session.renderState.baseLayer; gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -125,14 +138,15 @@ function onXR(t, xf) {
   const a = yaw - home.yaw, rel = rotY(a, [p.x - home.p[0], p.y - home.p[1], p.z - home.p[2]]), far = Math.hypot(...rel), keep = far > LEAN ? LEAN / far : 1, body = rel.map(x => x * (1 - keep));
   const place = q => rotY(a, [q.x - home.p[0], q.y - home.p[1], q.z - home.p[2]]).map((x, i) => x - body[i] + (i === 1 ? lift : 0));
   st.head = p.y; st.eye = EYE + rel[1] - body[1];
-  rays = []; aimed = -1; let bHeld = false, next = false, stick = 0;
+  rays = []; aimed = -1; let bHeld = false, next = false, move = false, stick = 0;
   for (const s of session.inputSources) {
     const ip = s.targetRaySpace && xf.getPose && xf.getPose(s.targetRaySpace, space);
     if (ip) { const o = place(ip.transform.position), d = rotY(a, quat(ip.transform.orientation, [0, 0, -1])), hit = cur < 0 ? -1 : aimAt(o, d); s.hit_ = hit; rays.push({ o, d }); if (hit >= 0) aimed = hit; }
     const g = s.gamepad; if (!g) continue; if (s.handedness === 'right') stick = g.axes[2] || 0;
-    const x = !!(g.buttons[4] && g.buttons[4].pressed); if (s.handedness === 'left') next ||= x; bHeld ||= !!(g.buttons[5] && g.buttons[5].pressed);
+    const x = !!(g.buttons[4] && g.buttons[4].pressed); if (s.handedness === 'left') next ||= x; else move ||= x; bHeld ||= !!(g.buttons[5] && g.buttons[5].pressed);
   }
-  if (next && !was && cur >= 0) relight(lights[(lights.indexOf(spots[cur].light) + 1) % lights.length]); was = next;
+  if (next && !was && cur >= 0) { const l = lightsAt(spots[cur].spot); relight(l[(l.indexOf(spots[cur].light) + 1) % l.length]); } was = next;
+  if (move && !moved && layouts.length > 1) rearrange(layouts[(layouts.indexOf(layout) + 1) % layouts.length]); moved = move;
   if (Math.abs(stick) > .6 && !snapped) { yaw -= Math.sign(stick) * Math.PI / 6; snapped = true; } if (Math.abs(stick) < .3) snapped = false;
   if (!bHeld) bDown = 0; else if (!bDown) bDown = t; else if (t - bDown > 600) { home = null; bDown = Infinity; }
   for (const v of pose.views) {
@@ -167,16 +181,18 @@ $('go').onclick = async () => {
   code = $('code').value.trim(); say('Opening.');
   try {
     spots = await (await get('/spots/index.json')).json(); if (!spots.length) { say('No spots yet.'); return; }
-    places = []; lights = []; const signs = {}, row = (id, all, text, act) => $(id).replaceChildren(...all.map(v => { const b = document.createElement('button'); b.textContent = text(v); b.onclick = () => act(v); return b; }));
-    for (const s of spots) { s.spot ||= s.name; s.light ||= 'mist'; if (!places.includes(s.spot)) places.push(s.spot); if (!lights.includes(s.light)) lights.push(s.light); s.sign = signs[s.label] ||= label(s.label); s.lightSign = signs['/' + s.light] ||= label(s.lightLabel || s.light); }
-    row('spots', places, v => spots.find(s => s.spot === v).label, v => go(find(v, cur < 0 ? lights[0] : spots[cur].light)));
+    places = []; lights = []; layouts = []; const signs = {}, row = (id, all, text, act) => $(id).replaceChildren(...all.map(v => { const b = document.createElement('button'); b.textContent = text(v); b.onclick = () => act(v); return b; }));
+    for (const s of spots) { s.spot ||= s.name; s.light ||= 'mist'; s.layout ||= 'one'; if (!layouts.includes(s.layout)) layouts.push(s.layout); if (s.layoutLabel) s.layoutSign = signs['=' + s.layout] ||= label(s.layoutLabel); if (!places.includes(s.spot)) places.push(s.spot); if (!lights.includes(s.light)) lights.push(s.light); s.sign = signs[s.label] ||= label(s.label); s.lightSign = signs['/' + s.light] ||= label(s.lightLabel || s.light); }
+    layout = layouts[0]; if (!places.some(choice)) layouts = [];
+    row('spots', places, v => spots.find(s => s.spot === v).label, v => go(near(v, cur < 0 ? lights[0] : spots[cur].light)));
     row('lights', lights.length > 1 ? lights : [], v => spots.find(s => s.light === v).lightLabel, v => cur >= 0 && relight(v));
+    row('layouts', layouts, v => spots.find(s => s.layout === v).layoutLabel, rearrange);
     await start();
   } catch (e) { say(e.message); }
 };
 const WANT = new URLSearchParams(location.hash.slice(1)).get('spot');      // #spot=pool: the walking page links to the nearest place
 async function start() {
-  $('login').hidden = true; $('login').style.display = 'none'; requestAnimationFrame(flat); await go(Math.max(0, find(WANT, lights[0])));
+  $('login').hidden = true; $('login').style.display = 'none'; requestAnimationFrame(flat); await go(Math.max(0, near(WANT, lights[0])));
   if (navigator.xr && await navigator.xr.isSessionSupported('immersive-vr')) $('vr').disabled = false;
 }
 setInterval(() => { if (HOME && session && st.frames) { get('/note?' + new URLSearchParams({ fps: Math.round(st.frames / 5), late: st.late, head: Math.round(st.head * 100), eye: Math.round(st.eye * 100), spot: cur })).catch(() => {}); } st.frames = st.late = 0; }, 5000);
