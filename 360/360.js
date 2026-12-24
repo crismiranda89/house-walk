@@ -3,10 +3,10 @@ const $ = id => document.getElementById(id), canvas = $('c'), say = t => { $('ms
 const gl = canvas.getContext('webgl2', { antialias: true, alpha: false });
 const CELL = 8, LEAN = .3, EYE = 1.6, FACES = ['front', 'right', 'back', 'left', 'up', 'down'];
 const BASE = [[0, 0, -1, 1, 0, 0, 0, 1, 0], [1, 0, 0, 0, 0, 1, 0, 1, 0], [0, 0, 1, -1, 0, 0, 0, 1, 0], [-1, 0, 0, 0, 0, -1, 0, 1, 0], [0, 1, 0, 1, 0, 0, 0, 0, 1], [0, -1, 0, 1, 0, 0, 0, 0, -1]];
-const HOME = false, V = '?v=b9508178';      // the public copy (spots/public.py) has HOME = false: no code, no notes to the Mac, addresses next to the page
+const HOME = false, V = '?v=816681b4';      // the public copy (spots/public.py) has HOME = false: no code, no notes to the Mac, addresses next to the page
 if (!gl) { say('This browser cannot show 3D pictures. Try Chrome, Edge, Safari or the headset browser.'); throw Error('no WebGL 2'); }
-let code = '', spots = [], places = [], lights = [], tip = null, cur = -1, depth = true, session = null, space = null, home = null, yaw = 0, fade = 1, going = null, aimed = -1;
-const st = { frames: 0, t: 0, late: 0 };
+let code = '', spots = [], places = [], lights = [], tip = null, cur = -1, lift = 0, session = null, space = null, home = null, yaw = 0, fade = 1, going = null, aimed = -1;
+const st = { frames: 0, t: 0, late: 0, head: 0, eye: 0 };
 
 function prog(vs, fs) {
   const p = gl.createProgram();
@@ -57,7 +57,7 @@ function draw(proj, f, r, u, eye) {
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, sheet); gl.activeTexture(gl.TEXTURE0); let now = null;
   for (const p of parts) {
     const b = BASE[p.face]; if (dot(f, b) < -.6) continue;           // behind the head
-    const g = p.cut ? cutout : plain; if (g !== now) { now = g; gl.useProgram(g.p); gl.uniformMatrix4fv(g.vp, false, vp); gl.uniform3fv(g.eye, depth ? eye : [0, 0, 0]); gl.uniform1f(g.fade, fade); gl.uniform1i(g.pic, 0); if (p.cut) gl.uniform1i(g.sheet, 1); p.cut ? gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE) : gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE); }
+    const g = p.cut ? cutout : plain; if (g !== now) { now = g; gl.useProgram(g.p); gl.uniformMatrix4fv(g.vp, false, vp); gl.uniform3fv(g.eye, eye); gl.uniform1f(g.fade, fade); gl.uniform1i(g.pic, 0); if (p.cut) gl.uniform1i(g.sheet, 1); p.cut ? gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE) : gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE); }
     if (p.cut) gl.uniform1f(g.size, p.size);
     gl.bindTexture(gl.TEXTURE_2D, pics[p.face + 6 * p.layer]); gl.uniformMatrix3fv(g.base, false, b); gl.drawElements(gl.TRIANGLES, p.n * 6, gl.UNSIGNED_INT, p.from * 24);
   }
@@ -77,7 +77,7 @@ function markAt(i) {
   if (marksOf !== cur + '/' + spots.length) {
     const a = spots[cur].at, m = spots.map((s, k) => { const x = s.at[0] - a[0], z = s.at[2] - a[2]; return { k, w: Math.atan2(x, -z), n: Math.min(4, Math.max(1.8, Math.hypot(x, z))) }; }).filter(x => reach(x.k));
     for (let r = 0; r < 40; r++) for (const p of m) for (const q of m) if (p.k < q.k) { const d = Math.atan2(Math.sin(q.w - p.w), Math.cos(q.w - p.w)), miss = .42 - Math.abs(d); if (miss > 0) { const g = (d < 0 ? -1 : 1) * miss / 2; p.w -= g; q.w += g; } }
-    marks = []; for (const x of m) marks[x.k] = [Math.sin(x.w) * x.n, -EYE, -Math.cos(x.w) * x.n]; marksOf = cur + '/' + spots.length;
+    marks = []; for (const x of m) marks[x.k] = [Math.sin(x.w) * x.n, lift - EYE, -Math.cos(x.w) * x.n]; marksOf = cur + '/' + spots.length;
   }
   return marks[i];
 }
@@ -102,7 +102,7 @@ async function go(i) {
     await nextFrame(); gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, points); gl.bufferData(gl.ARRAY_BUFFER, m.out, gl.STATIC_DRAW);
     if (m.n > ordered) { const ix = new Uint32Array(m.n * 6); for (let q = 0, k = 0; q < m.n; q++) { const v = q * 4; ix[k++] = v; ix[k++] = v + 2; ix[k++] = v + 1; ix[k++] = v + 1; ix[k++] = v + 2; ix[k++] = v + 3; } gl.bindVertexArray(shape); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ix, gl.STATIC_DRAW); gl.bindVertexArray(null); ordered = m.n; }
     await nextFrame(); parts = m.runs.map(r => ({ ...r, size: m.size >> r.layer }));
-    const first = cur < 0; cur = i; aimed = -1; if (first) { look.yaw = spots[i].yaw; yaw = spots[i].yaw; }
+    const first = cur < 0; cur = i; aimed = -1; lift = EYE - (spots[i].floor || EYE); look.eye = [0, lift, 0]; if (first) { look.yaw = spots[i].yaw; yaw = spots[i].yaw; }
     const s = spots[i], on = (row, all, v) => [...$(row).children].forEach((b, k) => { b.classList.toggle('a', all[k] === v); b.setAttribute('aria-pressed', all[k] === v); }); on('spots', places, s.spot); on('lights', lights, s.light); say(name(s));
     await fadeTo(1); if (HOME || session) ahead();
   } catch (e) { say(e.message); fade = 1; }
@@ -113,25 +113,26 @@ function ahead() { const s = spots[cur]; s && spots.forEach((o, k) => { if (o.sp
 const name = s => s.label + (s.lightLabel ? ', ' + s.lightLabel.toLowerCase() : ''), find = (spot, light) => spots.findIndex(s => s.spot === spot && s.light === light);
 /** the same place in another light: you keep looking the same way */
 function relight(light) { const i = find(spots[cur].spot, light); if (going || i < 0 || i === cur) return; tip = { sign: spots[i].lightSign, end: performance.now() + 2500 }; return go(i); }
-function setDepth(on) { depth = on; $('depth').textContent = 'Depth: ' + (on ? 'on' : 'off'); $('depth').setAttribute('aria-pressed', on); }
 
-let was = [], snapped = false, bDown = 0;
+let was = false, snapped = false, bDown = 0;
 function onXR(t, xf) {
   session.requestAnimationFrame(onXR); st.frames++; if (st.t && t - st.t > 1000 / 60) st.late++; st.t = t;
   const layer = session.renderState.baseLayer; gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   const pose = xf.getViewerPose(space); if (!pose) return;
-  const p = pose.transform.position, hf = quat(pose.transform.orientation, [0, 0, -1]);
+  const p = pose.transform.position, step = st.seen ? Math.min(.1, (t - st.seen) / 1000) : 0, hf = quat(pose.transform.orientation, [0, 0, -1]);
   if (!home) home = { p: [p.x, p.y, p.z], yaw: Math.atan2(-hf[0], -hf[2]) };
+  st.seen = t; home.p[1] += (p.y - home.p[1]) * (1 - Math.exp(-step / 1.2));
   const a = yaw - home.yaw, rel = rotY(a, [p.x - home.p[0], p.y - home.p[1], p.z - home.p[2]]), far = Math.hypot(...rel), keep = far > LEAN ? LEAN / far : 1, body = rel.map(x => x * (1 - keep));
-  const place = q => rotY(a, [q.x - home.p[0], q.y - home.p[1], q.z - home.p[2]]).map((x, i) => x - body[i]);
-  rays = []; aimed = -1; let bHeld = false, next = false, a4 = false, stick = 0;
+  const place = q => rotY(a, [q.x - home.p[0], q.y - home.p[1], q.z - home.p[2]]).map((x, i) => x - body[i] + (i === 1 ? lift : 0));
+  st.head = p.y; st.eye = EYE + rel[1] - body[1];
+  rays = []; aimed = -1; let bHeld = false, next = false, stick = 0;
   for (const s of session.inputSources) {
     const ip = s.targetRaySpace && xf.getPose && xf.getPose(s.targetRaySpace, space);
     if (ip) { const o = place(ip.transform.position), d = rotY(a, quat(ip.transform.orientation, [0, 0, -1])), hit = cur < 0 ? -1 : aimAt(o, d); s.hit_ = hit; rays.push({ o, d }); if (hit >= 0) aimed = hit; }
     const g = s.gamepad; if (!g) continue; if (s.handedness === 'right') stick = g.axes[2] || 0;
-    const x = !!(g.buttons[4] && g.buttons[4].pressed); if (s.handedness === 'left') next ||= x; else a4 ||= x; bHeld ||= !!(g.buttons[5] && g.buttons[5].pressed);
+    const x = !!(g.buttons[4] && g.buttons[4].pressed); if (s.handedness === 'left') next ||= x; bHeld ||= !!(g.buttons[5] && g.buttons[5].pressed);
   }
-  if (a4 && !was[0]) setDepth(!depth); if (next && !was[1] && cur >= 0) relight(lights[(lights.indexOf(spots[cur].light) + 1) % lights.length]); was = [a4, next];
+  if (next && !was && cur >= 0) relight(lights[(lights.indexOf(spots[cur].light) + 1) % lights.length]); was = next;
   if (Math.abs(stick) > .6 && !snapped) { yaw -= Math.sign(stick) * Math.PI / 6; snapped = true; } if (Math.abs(stick) < .3) snapped = false;
   if (!bHeld) bDown = 0; else if (!bDown) bDown = t; else if (t - bDown > 600) { home = null; bDown = Infinity; }
   for (const v of pose.views) {
@@ -143,7 +144,7 @@ async function enter() {
   try {
     session = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'] }); await gl.makeXRCompatible();
     const layer = new XRWebGLLayer(session, gl, { antialias: true, framebufferScaleFactor: 1.3 }); if ('fixedFoveation' in layer) layer.fixedFoveation = 0;
-    session.updateRenderState({ baseLayer: layer, depthNear: .1, depthFar: 2000 }); space = await session.requestReferenceSpace('local-floor'); home = null; yaw = look.yaw; st.t = 0;
+    session.updateRenderState({ baseLayer: layer, depthNear: .1, depthFar: 2000 }); space = await session.requestReferenceSpace('local-floor'); home = null; yaw = look.yaw; st.t = st.seen = 0;
     session.addEventListener('select', e => { const h = e.inputSource.hit_; if (h >= 0) go(h); });
     session.addEventListener('end', () => { session = null; rays = []; look.yaw = yaw; if (going) { going = null; fade = 1; } requestAnimationFrame(flat); });
     session.requestAnimationFrame(onXR); ahead();
@@ -159,7 +160,7 @@ function flat() { if (session) return; page(); requestAnimationFrame(flat); }
 canvas.onpointerdown = e => { drag = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); };
 canvas.onpointermove = e => { if (!drag) return; const k = 1.22 / canvas.clientHeight; look.yaw += (e.clientX - drag[0]) * k; look.pitch = Math.max(-1.5, Math.min(1.5, look.pitch + (e.clientY - drag[1]) * k)); drag = [e.clientX, e.clientY]; };
 canvas.onpointerup = canvas.onpointercancel = () => { drag = null; };
-$('depth').onclick = () => setDepth(!depth); $('vr').onclick = enter;
+$('vr').onclick = enter;
 function label(text) { const c = document.createElement('canvas'); c.width = 512; c.height = 128; const x = c.getContext('2d'); x.fillStyle = 'rgba(16,20,23,.78)'; x.beginPath(); x.roundRect(4, 14, 504, 100, 50); x.fill(); x.fillStyle = '#fff'; x.font = '600 56px system-ui,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, 256, 66, 460);
   const t = tex(gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c); gl.generateMipmap(gl.TEXTURE_2D); return t; }
 $('go').onclick = async () => {
@@ -175,8 +176,8 @@ $('go').onclick = async () => {
 };
 const WANT = new URLSearchParams(location.hash.slice(1)).get('spot');      // #spot=pool: the walking page links to the nearest place
 async function start() {
-  $('login').hidden = true; $('login').style.display = 'none'; $('depth').disabled = false; requestAnimationFrame(flat); await go(Math.max(0, find(WANT, lights[0])));
+  $('login').hidden = true; $('login').style.display = 'none'; requestAnimationFrame(flat); await go(Math.max(0, find(WANT, lights[0])));
   if (navigator.xr && await navigator.xr.isSessionSupported('immersive-vr')) $('vr').disabled = false;
 }
-setInterval(() => { if (HOME && session && st.frames) { get('/note?' + new URLSearchParams({ fps: Math.round(st.frames / 5), late: st.late, depth: +depth, spot: cur })).catch(() => {}); } st.frames = st.late = 0; }, 5000);
+setInterval(() => { if (HOME && session && st.frames) { get('/note?' + new URLSearchParams({ fps: Math.round(st.frames / 5), late: st.late, head: Math.round(st.head * 100), eye: Math.round(st.eye * 100), spot: cur })).catch(() => {}); } st.frames = st.late = 0; }, 5000);
 { const c = new URLSearchParams(location.hash.slice(1)).get('code'); if (c) { history.replaceState(null, '', location.pathname + location.search); $('code').value = c; $('go').click(); } else if (!HOME) $('go').click(); }
