@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id), canvas = $('c'), say = t => { $('ms
 const gl = canvas.getContext('webgl2', { antialias: true, alpha: false });
 const CELL = 8, LEAN = .3, EYE = 1.6, FACES = ['front', 'right', 'back', 'left', 'up', 'down'];
 const BASE = [[0, 0, -1, 1, 0, 0, 0, 1, 0], [1, 0, 0, 0, 0, 1, 0, 1, 0], [0, 0, 1, -1, 0, 0, 0, 1, 0], [-1, 0, 0, 0, 0, -1, 0, 1, 0], [0, 1, 0, 1, 0, 0, 0, 0, 1], [0, -1, 0, 1, 0, 0, 0, 0, -1]];
-const HOME = false, V = '?v=ad0be5a0';      // the public copy (spots/public.py) has HOME = false: no code, no notes to the Mac, addresses next to the page
+const HOME = false, V = '?v=2abc8025';      // the public copy (spots/public.py) has HOME = false: no code, no notes to the Mac, addresses next to the page
 if (!gl) { say('This browser cannot show 3D pictures. Try Chrome, Edge, Safari or the headset browser.'); throw Error('no WebGL 2'); }
 let code = '', spots = [], places = [], lights = [], layouts = [], layout = '', tip = null, cur = -1, lift = 0, session = null, space = null, home = null, yaw = 0, fade = 1, going = null, aimed = -1;
 const st = { frames: 0, t: 0, late: 0, head: 0, eye: 0 };
