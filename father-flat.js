@@ -29,6 +29,8 @@ export function makeFlat({ S, home, renderer, scene, cam, frameG, panel, walk, P
   for (const [i, p] of PLACES.entries()) $('fplace').add(new Option(p.n, i));
   for (const o of $('style').options) $('fstyle').add(new Option(o.text, $('fstyle').length));
   $('fplace').onchange = e => { go(+e.target.value); el.focus(); }; $('fstyle').onchange = e => { setStyle(+e.target.value); el.focus(); }; $('fclose').onclick = stop;
+  const BACK = 'house-walk-back'; $('f360').onclick = () => { try { sessionStorage.setItem(BACK, JSON.stringify([F.place, F.x, F.z, F.yaw, F.pitch])); } catch {} $('f360').hash = 'spot=' + ({ in: 'living', pool: 'pool' }[S.area] || 'terrace'); };
+  const resume = () => { let b = null; try { b = JSON.parse(sessionStorage.getItem(BACK)); sessionStorage.removeItem(BACK); } catch {} if (!b || !/\/360\/([?#]|$)/.test(document.referrer) || !b.every(Number.isFinite)) return; const y = walk.floor(b[1], b[2]); start(b[0]); if (y !== null) { [, F.x, F.z, F.yaw, F.pitch] = b; F.y = y; } };
   addEventListener('keydown', e => { if (!F.on || e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === 'SELECT') return; if (/^(Arrow|Key[WASD]$|Shift)/.test(e.code)) { keys.add(e.code); e.preventDefault(); } if (e.repeat) return; if (e.code === 'KeyN') go(F.place + 1); if (e.code === 'KeyY') { const n = $('fstyle').length, i = (home.style + 1) % n; setStyle(i); $('fstyle').value = i; } if (e.code === 'Escape') { if (grab?.on) grab.close(); else stop(); } });
   addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', calm); document.addEventListener('visibilitychange', () => { if (document.hidden) calm(); });
   const push = e => { const r = pad.getBoundingClientRect(), R = r.width / 2; let x = (e.clientX - r.left - R) / R, y = (e.clientY - r.top - R) / R; const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } F.stick = [x, y]; knob.style.transform = `translate(${x * R * .6}px,${y * R * .6}px)`; };
@@ -48,5 +50,5 @@ export function makeFlat({ S, home, renderer, scene, cam, frameG, panel, walk, P
     const k = touch ? .005 : .0032; F.yaw += (e.clientX - look.x) * k; F.pitch = Math.max(-1.4, Math.min(1.4, F.pitch + (e.clientY - look.y) * k)); look.x = e.clientX; look.y = e.clientY;
   });
   renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); if (F.on) { stop(); $('msg').textContent = 'The graphics stopped on this device. Reload the page to try again.'; } });
-  return { F, start, stop, go, step, keys, lighter };
+  return { F, start, stop, go, step, keys, lighter, resume };
 }
