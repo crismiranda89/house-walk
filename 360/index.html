@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>House in 360</title><style>
+body{margin:0;background:#14171a;color:#e9ecee;font:18px/1.5 system-ui,sans-serif}
+main{max-width:820px;margin:0 auto;padding:24px 16px}h1{font-size:26px;margin:0 0 4px}p{margin:8px 0;color:#b9c1c7}
+canvas{width:100%;aspect-ratio:4/3;background:#000;border-radius:10px;display:block;margin:14px 0;touch-action:none;cursor:grab}
+input,button{font:inherit;border-radius:8px;border:1px solid #4a545c;background:#20262b;color:inherit;padding:12px 16px}
+button{background:#3a444b;border:0;cursor:pointer}button.a{background:#2f6f8f}button:disabled{opacity:.4;cursor:default}
+.r{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0;align-items:center}
+</style></head><body><main><h1>House in 360</h1><p id="msg" role="status">Loading.</p>
+<div id="login" hidden><label>Code <input id="code" inputmode="numeric" maxlength="8" size="9" autocomplete="off"></label><button id="go" class="a">Open</button></div>
+<div class="r"><button id="vr" class="a" disabled>Inside the house</button><button id="depth" aria-pressed="true" disabled>Depth: on</button></div>
+<div class="r" id="spots" role="group" aria-label="Place"></div>
+<div class="r" id="lights" role="group" aria-label="Light"></div>
+<canvas id="c" width="1200" height="900" aria-label="View from the chosen spot. Drag to look around."></canvas>
+<p>In the headset: point at a circle on the floor and pull the trigger to go there. X: next light. Right stick: turn. A: depth on or off. Hold B or Y: centre the view again.</p>
+<p>On a phone or computer: drag the picture to look around.</p>
+<p><a href="../" style="color:inherit">Walk through the house</a> &nbsp; <a href="credits.html" style="color:inherit">Credits</a></p></main><script src="360.js?v=b9508178"></script></body></html>
