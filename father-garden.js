@@ -25,13 +25,13 @@ const TREEB = `void main(){
 #else
  vec4 t=texture2D(map,vU,1.); float cut=.30;
 #endif
- if(t.a<cut) discard; float d=length(vW); vec3 v=vW/d; float e=1.-smoothstep(.36,.60,t.a); float k=clamp(.55+(vQ.x-.5)*1.5*vC.x+(vQ.y-.5)*.5,0.,1.);
+ float cov=clamp((t.a-cut)/max(fwidth(t.a),1e-4)+.5,0.,1.); if(cov<=.05) discard; float d=length(vW); vec3 v=vW/d; float e=1.-smoothstep(.36,.60,t.a); float k=clamp(.55+(vQ.x-.5)*1.5*vC.x+(vQ.y-.5)*.5,0.,1.);
 #if STYLE==0
  vec3 c=fin(t.rgb*1.5,vL,k*.6+.4,d,v,vQ*60.,0.);
 #else
  vec3 c=fin(t.rgb*1.3,vL*1.4,k,d,v,vQ*60.,e);
 #endif
- gl_FragColor=vec4(c,1.);`;
+ gl_FragColor=vec4(c,1.);`, SOFT = '\n gl_FragColor.a=cov; }';
 const PLV = `attribute vec3 at; attribute vec4 kd; attribute vec3 nor, col; varying vec2 vQ; varying vec3 vW,vC; varying float vL,vK; uniform float uTime;
 void main(){ ${EYE} float c=cos(kd.y), s=sin(kd.y); vec3 p=position*kd.x; p.xz=mat2(c,s,-s,c)*p.xz; vec3 n=nor; n.xz=mat2(c,s,-s,c)*n.xz; p.xz+=vec2(sin(uTime*1.3+at.x*2.+at.z),cos(uTime*1.1+at.z*2.))*.018*position.y*position.y; p+=at; vQ=p.xz+p.y; vC=col; vL=kd.w*mix(.42,1.,smoothstep(-.05,.65,position.y)); vK=clamp(dot(normalize(n),${SUN})*.55+.5,0.,1.); vW=p-eye; gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.); }`;
 const PLF = `varying vec2 vQ; varying vec3 vW,vC; varying float vL,vK; uniform float uFade;`;
@@ -41,6 +41,7 @@ void main(){ ${EYE} vec2 o=at.xy*W, b=eye.xz+mod(o-eye.xz+W*.5,W)-W*.5; vec4 g=t
  float a=at.z*6.283+position.z*2.1, w=.0035+.0012*far; vec2 s=vec2(cos(a),sin(a)), f=vec2(-s.y,s.x); vec3 p=vec3(b.x,g.x,b.y); p.xz+=s*position.x*w+f*(.012+.045*position.y*at.w)*(position.z-1.)+vec2(sin(uTime*1.7+b.x*1.5+b.y),0.)*.008*position.y; p.y+=position.y*h-.004; vC=mix(vec3(.07,.13,.03),mix(vec3(.15,.26,.06),vec3(.26,.32,.10),at.w*at.w*.7),position.y); vL=g.z; vK=.45+.5*position.y; vQ=p.xz; vW=p-eye; gl_Position=h>.004?projectionMatrix*modelViewMatrix*vec4(p,1.):vec4(2.,2.,2.,1.); }`;
 const GRF = `varying vec3 vW,vC; varying vec2 vQ; varying float vL,vK; uniform float uFade;`;
 const GRB = `void main(){ float d=length(vW); vec3 c=fin(vC,vL,vK,d,vW/d,vQ*30.,0.); gl_FragColor=vec4(c,1.);`;
+export const soft = m => { m.fragmentShader = m.fragmentShader.replace(/\}\s*$/, SOFT); m.alphaToCoverage = true; Object.assign(m, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }); return m; };
 export async function loadGarden({ get, tex, U, SKYF, OUT }) {
   const [J, bin, cards] = await Promise.all([get('garden.json', 'json'), get('garden.bin', 'arrayBuffer'), tex('cards.webp', true)]);
   cards.wrapS = cards.wrapT = THREE.ClampToEdgeWrapping; cards.anisotropy = 2;
@@ -48,10 +49,10 @@ export async function loadGarden({ get, tex, U, SKYF, OUT }) {
   const grid = new THREE.DataTexture(h4, nx, nz, THREE.RGBAFormat, THREE.HalfFloatType); grid.minFilter = grid.magFilter = THREE.LinearFilter; grid.needsUpdate = true;
   const G = new THREE.Group(), all = [], tail = `\n${OUT}\n gl_FragColor*=uFade; }`, mat = (v, f, b, u) => new THREE.ShaderMaterial({ vertexShader: v, fragmentShader: f + SKYF + END + b + tail, defines: { STYLE: 0 }, uniforms: { ...U, ...u }, side: THREE.DoubleSide, blending: THREE.NoBlending });
   const add = (geo, m, name) => { const o = new THREE.Mesh(geo, m); o.frustumCulled = false; o.renderOrder = 1; o.userData = { name }; G.add(o); all.push(o); return o; }, F = (o, n) => new Float32Array(bin, o, n);
-  const [to, [tn]] = J.trees, T = F(to, tn * 7), quad = new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]), 3), tm = mat(TREEV, TREEF, TREEB, { map: { value: cards } }), bins = Array.from({ length: 10 }, () => []);
+  const [to, [tn]] = J.trees, T = F(to, tn * 7), quad = new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0]), 3), tm = soft(mat(TREEV, TREEF, TREEB, { map: { value: cards } })), bins = Array.from({ length: 10 }, () => []);
   for (let i = 0; i < tn; i++) { const x = T[i * 7], z = T[i * 7 + 2]; bins[Math.hypot(x + 5, z) < 45 ? 8 + (x > -5) : Math.floor((Math.atan2(z, x) / Math.PI + 1) * 3.9999)].push(i); }
   bins.forEach((L, b) => { if (!L.length) return; const at = new Float32Array(L.length * 3), kd = new Float32Array(L.length * 4), box = new THREE.Box3(); L.forEach((i, k) => { at.set(T.subarray(i * 7, i * 7 + 3), k * 3); kd.set(T.subarray(i * 7 + 3, i * 7 + 7), k * 4); const s = T[i * 7 + 3]; box.expandByPoint(new THREE.Vector3(at[k * 3] - s / 2, at[k * 3 + 1], at[k * 3 + 2] - s / 2)); box.expandByPoint(new THREE.Vector3(at[k * 3] + s / 2, at[k * 3 + 1] + s, at[k * 3 + 2] + s / 2)); });
-    const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', quad); g.setIndex([0, 1, 2, 0, 2, 3]); g.setAttribute('at', new THREE.InstancedBufferAttribute(at, 3)); g.setAttribute('kd', new THREE.InstancedBufferAttribute(kd, 4)); g.instanceCount = L.length; g.boundingSphere = box.getBoundingSphere(new THREE.Sphere()); add(g, tm, 'trees').frustumCulled = true; });
+    const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', quad); g.setIndex([0, 1, 2, 0, 2, 3]); g.setAttribute('at', new THREE.InstancedBufferAttribute(at, 3)); g.setAttribute('kd', new THREE.InstancedBufferAttribute(kd, 4)); g.instanceCount = L.length; g.boundingSphere = box.getBoundingSphere(new THREE.Sphere()); const o = add(g, tm, 'trees'); o.frustumCulled = true; o.renderOrder = 2.5; });
   const [po, [pn]] = J.plants, P = F(po, pn * 7), pm = mat(PLV, PLF, PLB, {}), kinds = [];
   for (const q of J.meshes) { const b = new THREE.InterleavedBuffer(F(q.at, q.verts * 11), 11), g = new THREE.InstancedBufferGeometry(); [['position', 3, 0], ['nor', 3, 3], ['col', 3, 8]].forEach(([n, c, o]) => g.setAttribute(n, new THREE.InterleavedBufferAttribute(b, c, o))); g.setIndex(new THREE.BufferAttribute(new Uint16Array(bin, q.idx, q.tris * 3), 1));
     g.setAttribute('at', new THREE.InstancedBufferAttribute(new Float32Array(pn * 3), 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('kd', new THREE.InstancedBufferAttribute(new Float32Array(pn * 4), 4).setUsage(THREE.DynamicDrawUsage)); g.instanceCount = 0; kinds.push({ q, g, o: add(g, pm, 'plants') }); }

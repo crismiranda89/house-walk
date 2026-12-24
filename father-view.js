@@ -1,10 +1,12 @@
+import { See, runs } from './see.js';
 import * as THREE from 'three';
-import { loadGarden } from './father-garden.js';
+import { loadGarden, soft } from './father-garden.js';
 import { makeRoof } from './roof.js';
 const K = 8, D = 'data_father/', RUG = { a: ['in'], m: 1, g: 'near_g_cloth.webp', gm: .5, gs: 1.6 };
 export const STYLES = [{ id: 'real', n: 'Real', k: 0 }, { id: 'story', n: 'Storybook', k: 2 }];   // k = STYLE in the shaders; 1 and 3 (comic, ink) are no longer offered (2026-12-23)
-const VS = `attribute vec2 luv; attribute vec4 col, litA, nor; varying vec4 vN; varying vec3 vP, vE, vA; varying vec2 vU, vL; varying vec4 vC;
-void main(){ vP=position; vec4 m=modelViewMatrix*vec4(position,1.); vE=-(transpose(mat3(modelViewMatrix))*modelViewMatrix[3].xyz); vU=uv; vL=luv; vC=col; vA=litA.rgb; vN=nor; gl_Position=projectionMatrix*m; }`;
+const VS = `attribute vec2 luv; attribute vec4 col, litA, nor; centroid varying vec4 vN; varying vec3 vP, vE; centroid varying vec3 vA; varying vec2 vU; centroid varying vec2 vL; centroid varying vec4 vC;
+void main(){ vP=position; vec4 m=modelViewMatrix*vec4(position,1.); vE=-(transpose(mat3(modelViewMatrix))*modelViewMatrix[3].xyz); vU=uv; vL=luv; vC=col; vA=litA.rgb; vN=nor; gl_Position=projectionMatrix*m;
+  float lv=floor((col.a>.5?1.-col.a:col.a)*23.2+.5); gl_Position.z+=lv*(.0001+gl_Position.w*2e-7); }`;       // faces in one plane: tools/apart.py says which one is behind, no shape moves. A level is 1 mm at 1 m, 1 cm at 10 m. Only a constant and w may be used here: anything curved (1/w) goes wrong by centimetres across big triangles that pass the viewer
 const SKYF = `float hh(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 float ns(vec2 p){ vec2 i=floor(p),f=p-i; f*=f*(3.-2.*f); return mix(mix(hh(i),hh(i+vec2(1.,0.)),f.x),mix(hh(i+vec2(0.,1.)),hh(i+1.),f.x),f.y); }
 float cloud(vec3 d){ vec2 p=d.xz/(max(d.y,0.)+.22)*1.5; return (ns(p)*.6+ns(p*2.3+7.)*.28+ns(p*5.1+3.)*.12)*smoothstep(.0,.1,d.y); }
@@ -24,7 +26,7 @@ const OUT = `
  #include <tonemapping_fragment>
 #endif
  #include <colorspace_fragment>`;
-const FS = `varying vec4 vN; varying vec3 vP,vE,vA; varying vec2 vU,vL; varying vec4 vC; uniform float uIn; uniform float uFade,uPlain; ${SKYF}
+const FS = `centroid varying vec4 vN; varying vec3 vP,vE; centroid varying vec3 vA; varying vec2 vU; centroid varying vec2 vL; centroid varying vec4 vC; uniform float uIn; uniform float uFade,uPlain; ${SKYF}
 #ifdef TEX
 uniform sampler2D map;
 #endif
@@ -51,7 +53,7 @@ void main(){ vec3 c=vC.rgb*vC.rgb;
   t.rgb=texture2D(map,vU,3.5).rgb;
  #endif
  #ifdef CUT
-  if(t.a<.5) discard;
+  float cov=clamp((t.a-.5)/max(fwidth(t.a),1e-4)+.5,0.,1.); if(cov<=.05) discard;
  #endif
  c*=t.rgb;
 #endif
@@ -165,7 +167,7 @@ const tl = new THREE.TextureLoader();
 async function again(f, n = 3) { for (let i = 1; ; i++) try { return await f(i); } catch (e) { if (i >= n) throw Error('a file did not arrive'); await new Promise(r => setTimeout(r, 400 * i)); } }
 const get = (u, how) => again(async () => { const r = await fetch(D + u); if (!r.ok) throw Error(r.status); return r[how](); });
 async function house(name) {
-  const J = await get(name + '.json', 'json'), out = new ArrayBuffer(J.small.size); await unpack(name + '.small.bin', J.small.parts, out); return [J, out];
+  const J = await get(name + '.json', 'json'); if (!J.small) return [J, await get(name + '.bin', 'arrayBuffer')]; /* a build is still running: the plain file */ const out = new ArrayBuffer(J.small.size); await unpack(name + '.small.bin', J.small.parts, out); return [J, out];
 }
 async function unpack(file, parts, out) {
   const raw = new Uint8Array(await again(async () => { const r = await fetch(D + file); if (!r.ok) throw Error(r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); })); let at = 0, t = performance.now();
@@ -189,14 +191,15 @@ export async function loadFather(note = () => {}) {
     geo.setIndex(new THREE.BufferAttribute(g.wide ? new Uint32Array(bin, g.idx, g.tris * 3) : new Uint16Array(bin, g.idx, g.tris * 3), 1)); geo.computeBoundingSphere();
     const see = g.kind === 'glass' || g.kind === 'water', d = {}; if (g.tex) d.TEX = 1; if (lm) d.LM = 1; if (g.kind === 'masked') d.CUT = 1; if (g.state === 'item') d.ITEM = 1; const N = g.look === 'rug' ? RUG : !see && !g.ink && !g.nor && near[g.tex ? g.src : g.light !== 'lm' || own && g.lmap === 'things' ? '-' : '']; if (N || g.nor) d.NEAR = 1; if (own) { d.ROOM = 1; if (N && /cloth/.test(N.g)) d.CLOTH = 1; if (g.look === 'rug') d.RUG = 1; if (g.look === 'sofa' && d.CLOTH) d.SOFA = 1; }
     const m = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: g.kind === 'glass' ? GLASS : g.kind === 'water' ? WATER : FS, defines: { ...(see ? {} : d), GROUND: /p65$/.test(g.src) ? 1 : /^p8[45]$/.test(g.src) ? 2 : 0, STYLE: 0 }, uniforms: { ...U, ...(own ? { lmA: { value: own[g.lmap] }, rA: { value: own.env }, rB: { value: own.soft }, bA: { value: own.lo }, bB: { value: own.hi }, bE: { value: own.eye } } : {}), ...(g.tex ? { map: { value: T[g.tex] } } : {}), ...(d.ITEM ? gi : {}), ...(g.nor ? { nMap: { value: T[g.nor] }, gMap: { value: FLAT }, uNr: { value: new THREE.Vector4(1, 1, 1, 0) } } : N ? { nMap: { value: FLAT }, gMap: { value: FLAT }, uNr: { value: new THREE.Vector4(0, N.m, N.gm || 1, N.gs || 0) } } : {}) }, side: THREE.DoubleSide });
-    if (see) Object.assign(m, { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }); else m.blending = THREE.NoBlending;
-    const o = new THREE.Mesh(geo, m); o.renderOrder = g.kind === 'glass' ? 4 : g.kind === 'water' ? 3 : 1; o.userData = g; o.near = N || null; (d.ITEM ? into : root).add(o); return o;
+    if (see) Object.assign(m, { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor }); else m.blending = THREE.NoBlending; if (d.CUT) soft(m);
+    const o = new THREE.Mesh(geo, m); o.renderOrder = g.kind === 'glass' ? 4 : g.kind === 'water' ? 3 : d.CUT ? 2.5 : 1; o.userData = g; o.full = geo.index; o.near = N || null; (d.ITEM ? into : root).add(o); return o;
   };
-  const later = g => !!J.small.more && /^hi\.(front|pool)$/.test(g.state); for (const g of J.groups) if (!later(g)) parts.push(piece(g, bin));
-  const shade = into => {
+  const later = g => !!J.small?.more && /^hi\.(front|pool)$/.test(g.state); for (const g of J.groups) if (!later(g)) parts.push(piece(g, bin));
+  const shade = (into, flat = false, low = null) => {
     const b = new THREE.Box3(); for (const o of into.children) if (!o.userData.ink) { o.geometry.computeBoundingBox(); b.union(o.geometry.boundingBox); } const c = b.getCenter(new THREE.Vector3()), s = b.getSize(new THREE.Vector3());
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(s.x * 1.9, s.z * 1.9).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ vertexShader: 'varying vec2 vU; void main(){ vU=uv*2.-1.; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'varying vec2 vU; uniform float uFade; void main(){ float r=length(vU); gl_FragColor=vec4(0.,0.,0.,.52*pow(1.-smoothstep(0.,1.,r),1.4)*uFade); }', uniforms: { uFade: U.uFade }, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }));
-    m.position.set(c.x, b.min.y + .02, c.z); m.renderOrder = 2.5; m.userData = { state: 'shadow' }; into.add(m); return b;
+    if (flat) return b; const big = Math.max(s.x, s.z) > 1.1, w = big ? s.x + .7 : s.x * 1.9, d = big ? s.z + .7 : s.z * 1.9;   // a big piece: an even shadow under all of it, soft at the edge
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ vertexShader: 'varying vec2 vU; void main(){ vU=uv*2.-1.; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'varying vec2 vU; uniform float uFade; uniform vec2 uBox; void main(){ float r=length(vU), k=pow(1.-smoothstep(0.,1.,r),1.4); if(uBox.x>0.){ vec2 q=abs(vU)*uBox-(uBox-.62); k=1.-smoothstep(0.,1.,(length(max(q,0.))+min(max(q.x,q.y),0.))/.58); } gl_FragColor=vec4(0.,0.,0.,.52*k*uFade); }', uniforms: { uFade: U.uFade, uBox: { value: big ? new THREE.Vector2(w / 2, d / 2) : new THREE.Vector2() } }, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }));
+    m.position.set(c.x, (low ?? b.min.y) + .022, c.z); m.renderOrder = 2.5; m.userData = { state: 'shadow' }; into.add(m); return b;
   }; shade(item);
   const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.ShaderMaterial({ vertexShader: SKYV, fragmentShader: SKY, defines: { STYLE: 0 }, uniforms: U, side: THREE.BackSide, blending: THREE.NoBlending, depthWrite: false })); sky.renderOrder = 2; sky.frustumCulled = false; root.add(sky);
   const quad = new Float32Array([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0]);
@@ -214,17 +217,24 @@ export async function loadFather(note = () => {}) {
   root.setStyle = i => { root.style = i; for (const o of all) { if (o.userData.ink && !i) continue; const M = made.get(o); if (!M[i]) { const a = Object.values(M)[0], m = M[i] = a.clone(); m.uniforms = a.uniforms; m.defines = { ...a.defines, STYLE: STYLES[i].k }; } o.material = M[i]; } root.near(where); };
   root.near = (area, x = ex, z = ez, y = 1.6) => { where = area; ex = x; ez = z; roof.look(area !== 'in', x, y, z); garden.look(x, z, area || 'in'); for (const p of parts) { const [v, a] = p.userData.state.split('.'); if (p.userData.some) p.geometry.instanceCount = Math.round(p.userData.some * (area === 'in' ? .4 : .6)); p.visible = (!p.userData.ink || root.style > 0) && (!a || (v === 'hi') === (a === area && (a === 'in' || root.full))); }
     const R = J.living, L = root.living, k = L.now ? .25 : 0, inside = !!R && L.on && root.style === 0 && area === 'in' && x > R.lo[0] - k && x < R.hi[0] + k && z > R.lo[2] - k && z < R.hi[2] + k; if (inside && !L.job) L.job = bring(); L.now = inside && !!L.parts; U.uIn.value = L.now ? 1 : 0;
-    if (L.parts) for (const p of L.parts) p.visible = L.now;
-    if (R) for (const p of parts) if (p.userData.keep) { const [s, n] = p.userData.keep; if (L.now) { p.visible = n > 0; p.geometry.setDrawRange(s * 3, n * 3); } else p.geometry.setDrawRange(0, Infinity); } };
-  root.living = { on: true, now: false, parts: null, job: null };
+    if (L.parts) for (const p of L.parts) p.visible = L.now; L.place.visible = L.now;
+    if (R) for (const p of parts) if (p.userData.keep) { const [s, n] = p.userData.keep; if (L.now) { p.visible = n > 0; p.geometry.setDrawRange(s * 3, n * 3); } else p.geometry.setDrawRange(0, Infinity); }
+    if (see && root.style === 0) { root.pieces(); see.apply(where, L.now, x, y, z, list); } else if (see && see.key) see.apply('', false, x, y, z, list); };
+  let see = null, list = null, had = -1; root.pieces = () => { const L = root.living.parts || [], n = parts.length + L.length * 1000; if (n === had) return list; had = n; const by = new Map(parts.filter(p => !p.userData.ink).map(p => [p.userData, p])), P = { solid: [], whole: [], house: J.groups, set: L.map(o => o.userData) }; let at = 0;
+    for (const g of J.groups) if (g.state !== 'item') { const o = by.get(g); if (g.kind === 'opaque') { if (o) P.solid.push([o, at]); at += runs(g.tris); } else P.whole.push(o || null); } for (const o of L) { P.solid.push([o, at]); at += runs(o.userData.tris); } P.whole.push(...garden.all); return list = P; };
+  const eyes = async () => { try { const r = await fetch(D + 'see.bin'); if (!r.ok) return; const b = new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()), n = new DataView(b.buffer).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + n))), s = new See(h, b.subarray(4 + n)), set = await get('living.json', 'json'); if (s.fits(J.groups, set.groups)) root.see = see = s; else console.warn('see.bin is older than the house: run see-bake.js'); } catch (e) { console.warn('drawing everything:', e.message); } }; eyes();
+  root.living = { on: true, now: false, parts: null, job: null, items: {}, place: new THREE.Group(), lo: J.living?.lo, hi: J.living?.hi }; root.living.place.visible = false; root.add(root.living.place);
   const bring = async () => { try {
     const [[Q, b], ...P] = await Promise.all([house('living'), ...['room', 'things', 'env', 'soft'].map(n => tex(`living_${n}.webp`))]), v = a => new THREE.Vector3(...a), own = { room: P[0], things: P[1], env: P[2], soft: P[3], lo: v(J.living.lo), hi: v(J.living.hi), eye: v(J.living.eye) }; P[2].wrapS = P[3].wrapS = THREE.RepeatWrapping;
-    const L = Q.groups.map(g => piece(g, b, own)); for (const o of L) if (o.near) users.push(user(o)); root.living.parts = L; want = ''; root.near(where);
+    const L = Q.groups.map(g => piece(g, b, own)); for (const o of L) if (o.near) users.push(user(o));
+    for (const [id, G] of Object.entries(Q.pieces || {})) { const g = new THREE.Group(), u = { uGlow: { value: 0 }, uTint: { value: new THREE.Color(1, 1, 1) } }; g.matrixAutoUpdate = false; for (const k of G) { const o = piece(k, b, own, u, g); if (o.near) users.push(user(o)); } const B = shade(g, /^(rug|.light)$/.test(id), 0); root.living.place.add(g); root.living.items[id] = { g, u, size: B.getSize(new THREE.Vector3()), c: new THREE.Vector3((B.min.x + B.max.x) / 2, B.min.y, (B.min.z + B.max.z) / 2) }; }
+    root.living.parts = L; want = ''; root.near(where);
   } catch (e) { root.living.job = null; root.living.on = false; console.warn('the living room set did not arrive', e.message); } };
   const files = {}; root.swap = async id => {
     const f = files[id] ||= (async () => { const r = await house('swap_' + id); await Promise.all([...new Set(r[0].groups.flatMap(g => [g.tex, g.nor]).filter(Boolean))].map(async n => { if (!T[n]) { const t = await tex(n, true); if (n.endsWith('_n.webp')) t.colorSpace = THREE.NoColorSpace; T[n] = t; } })); return r; })(); let r; try { r = await f; } catch (e) { delete files[id]; throw e; }
-    const g = new THREE.Group(), u = { uGlow: { value: 0 }, uTint: { value: new THREE.Color(1, 1, 1) } }; g.matrixAutoUpdate = false; for (const k of r[0].groups) piece(k, r[1], null, u, g); const b = shade(g); for (const o of g.children) if (o.userData.state === 'item') { all.push(o); made.set(o, { 0: o.material }); } root.setStyle(root.style); return { g, u, size: b.getSize(new THREE.Vector3()), c: new THREE.Vector3((b.min.x + b.max.x) / 2, b.min.y, (b.min.z + b.max.z) / 2) };
+    const g = new THREE.Group(), u = { uGlow: { value: 0 }, uTint: { value: new THREE.Color(1, 1, 1) } }; g.matrixAutoUpdate = false; for (const k of r[0].groups) piece(k, r[1], null, u, g); const b = shade(g, /^(rug|hang)_/.test(id)); for (const o of g.children) if (o.userData.state === 'item') { all.push(o); made.set(o, { 0: o.material }); } root.setStyle(root.style); return { g, u, size: b.getSize(new THREE.Vector3()), c: new THREE.Vector3((b.min.x + b.max.x) / 2, b.min.y, (b.min.z + b.max.z) / 2) };
   };
+  root.doors = async () => { const [J, b] = await house('doors'), leaves = new Map(); for (const k of J.groups) { let g = leaves.get(k.leaf); if (!g) { g = new THREE.Group(); g.matrixAutoUpdate = false; g.userData.u = { uGlow: { value: 0 }, uTint: { value: new THREE.Color(1, 1, 1) } }; leaves.set(k.leaf, g); } const o = piece(k, b, null, g.userData.u, g); all.push(o); made.set(o, { 0: o.material }); } root.setStyle(root.style); return { J, leaves }; };
   const fine = new Map(), user = o => ({ u: o.material.uniforms, q: o.near, first: o.userData.tex ? T[o.userData.tex] : null }), users = parts.filter(o => o.near).map(user); let want = '', job = 0; root.fine = { on: true, get ready() { return job === 0; }, get count() { return [...fine.values()].filter(t => t.isTexture).length; } };
   const fineFor = async key => {
     want = key; const mine = ++fine.turn, L = key ? users.filter(k => k.q.a.includes(key)) : [], need = new Set(L.flatMap(k => [k.q.s, k.q.n, k.q.g].filter(Boolean)));
@@ -233,8 +243,8 @@ export async function loadFather(note = () => {}) {
     job++; try { for (const f of need) { if (!fine.has(f)) { const t = await tex(f, true); if (fine.turn !== mine) { t.dispose(); return; } if (f[5] !== 's') t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4; fine.set(f, t); } for (const k of L) { if (k.q.s === f) k.u.map.value = fine.get(f); if (k.q.n === f) k.u.nMap.value = fine.get(f); if (k.q.g === f) k.u.gMap.value = fine.get(f); if ((!k.q.n || fine.has(k.q.n)) && (!k.q.g || fine.has(k.q.g))) k.on = mine; } } } catch (e) { console.warn('sharper surfaces did not arrive', e.message); } finally { job--; }
   }; fine.turn = 0;
   root.tick = dt => { const key = root.style === 0 && root.fine.on && where ? where : ''; if (key !== want) fineFor(key); for (const k of users) if (k.on === fine.turn && key && k.u.uNr.value.x < 1) k.u.uNr.value.x = Math.min(1, k.u.uNr.value.x + dt * 1.5); };
-  root.full = !J.small.more; root.more = async () => { if (root.full) return; try {
-    await unpack('scene.more.bin', J.small.more, bin); const L = []; for (const g of J.groups) if (later(g)) { const o = piece(g, bin); parts.push(o); L.push(o); if (o.near) users.push(user(o)); await new Promise(r => setTimeout(r)); } for (const k of J.ink || []) if (later(k)) L.push(lines(k));
+  root.full = !J.small?.more; root.more = async () => { if (root.full) return; try {
+    await unpack('scene.more.bin', J.small?.more, bin); const L = []; for (const g of J.groups) if (later(g)) { const o = piece(g, bin); parts.push(o); L.push(o); if (o.near) users.push(user(o)); await new Promise(r => setTimeout(r)); } for (const k of J.ink || []) if (later(k)) L.push(lines(k));
     for (const o of L) { all.push(o); made.set(o, { [o.userData.ink ? 1 : 0]: o.material }); } root.full = true; want = null; root.setStyle(root.style);
   } catch (e) { console.warn('the near shapes outside did not arrive', e.message); } };
   root.near('in'); setTimeout(() => { root.ready = root.more(); }, 300); return root;

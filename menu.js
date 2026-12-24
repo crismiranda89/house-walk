@@ -14,6 +14,11 @@ const ICON = {
   sofa: g => { g.roundRect(-22, -32, 44, 34, 8); g.roundRect(-38, -8, 16, 34, 6); g.roundRect(22, -8, 16, 34, 6); g.moveTo(-22, 8); g.lineTo(22, 8); g.moveTo(-22, 26); g.lineTo(22, 26); g.moveTo(-28, 26); g.lineTo(-28, 37); g.moveTo(28, 26); g.lineTo(28, 37); },
   plant: g => { g.moveTo(-20, 10); g.lineTo(20, 10); g.lineTo(14, 38); g.lineTo(-14, 38); g.closePath(); for (const [x, y, c] of [[-30, -18, -8], [0, -40, 0], [30, -18, 8]]) { g.moveTo(0, 10); g.quadraticCurveTo(c, y + 4, x, y); } },
   table: g => { g.ellipse(0, -8, 34, 10, 0, 0, P2); g.moveTo(-26, 0); g.lineTo(-20, 38); g.moveTo(26, 0); g.lineTo(20, 38); g.moveTo(0, 3); g.lineTo(0, 38); },
+  stool: g => { g.roundRect(-22, -14, 44, 9, 4); g.moveTo(-15, -5); g.lineTo(-22, 39); g.moveTo(15, -5); g.lineTo(22, 39); g.moveTo(-19, 20); g.lineTo(19, 20); g.moveTo(-18, -38); g.quadraticCurveTo(0, -28, 18, -38); },
+  rug: g => { g.roundRect(-32, -22, 64, 44, 4); g.moveTo(-20, 0); g.lineTo(0, -12); g.lineTo(20, 0); g.lineTo(0, 12); g.closePath(); for (const x of [-38, 38]) for (const y of [-16, 0, 16]) { g.moveTo(x, y); g.lineTo(x * .87, y); } },
+  lamp: g => { g.moveTo(-13, -38); g.lineTo(13, -38); g.lineTo(23, -10); g.lineTo(-23, -10); g.closePath(); g.moveTo(0, -10); g.lineTo(0, 36); g.moveTo(-15, 37); g.lineTo(15, 37); },
+  pendant: g => { g.moveTo(0, -40); g.lineTo(0, -12); g.moveTo(-28, 16); g.bezierCurveTo(-26, -22, 26, -22, 28, 16); g.closePath(); g.moveTo(-9, 26); g.quadraticCurveTo(0, 34, 9, 26); },
+  unit: g => { g.roundRect(-38, -14, 76, 36, 4); g.moveTo(0, -14); g.lineTo(0, 22); g.moveTo(-28, 22); g.lineTo(-28, 34); g.moveTo(28, 22); g.lineTo(28, 34); g.moveTo(-8, 2); g.lineTo(-8, 6); g.moveTo(8, 2); g.lineTo(8, 6); },
   vase: g => { g.moveTo(-12, -38); g.lineTo(12, -38); g.bezierCurveTo(4, -18, 28, -10, 26, 10); g.bezierCurveTo(24, 26, 16, 34, 12, 38); g.lineTo(-12, 38); g.bezierCurveTo(-16, 34, -24, 26, -26, 10); g.bezierCurveTo(-28, -10, -4, -18, -12, -38); },
 };
 export class Menu {

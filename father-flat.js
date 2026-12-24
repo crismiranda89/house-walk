@@ -1,20 +1,21 @@
 import * as THREE from 'three';
 const $ = id => document.getElementById(id), WALK = 2.1, RUN = 5, EYE = 1.62;
-export function makeFlat({ S, home, renderer, scene, cam, frameG, panel, walk, PLACES, area, setStyle, grab, done }) {
+export function makeFlat({ S, home, renderer, scene, cam, frameG, panel, walk, PLACES, area, setStyle, grab, car, doors, done }) {
   const el = $('flat'), pad = $('pad'), knob = $('knob'), keys = new Set(), touch = matchMedia('(pointer: coarse)').matches; if (touch) el.classList.add('touch');
   const F = { on: false, x: 0, z: 0, y: 0, yaw: 0, pitch: 0, stick: [0, 0], fps: 0, ratio: Math.min(devicePixelRatio || 1, touch ? 1.25 : 2), slow: 0, light: touch ? 1 : 0, place: 0 }, eye = new THREE.Vector3();
   let last = 0, look = null, thumb = null, size = '';
   const sharp = () => { renderer.setPixelRatio(F.ratio); size = ''; };
   const fit = () => { const w = el.clientWidth, h = el.clientHeight, k = w + 'x' + h; if (k === size || !w || !h) return; size = k; renderer.setSize(w, h, false); cam.aspect = w / h; cam.fov = w < h ? 80 : 65; cam.updateProjectionMatrix(); };
   const go = i => { const p = PLACES[F.place = (i + PLACES.length) % PLACES.length]; F.x = p.x; F.z = p.z; F.yaw = p.yaw; F.pitch = p.pitch || 0; F.y = walk.floor(p.x, p.z) ?? 0; $('fplace').value = F.place; };
-  const ray = new THREE.Raycaster(), aim = e => { const q = el.getBoundingClientRect(); ray.setFromCamera(new THREE.Vector2((e.clientX - q.left) / q.width * 2 - 1, 1 - (e.clientY - q.top) / q.height * 2), cam); return ray.ray; }, over = e => { if (!grab || S.area !== 'in') return null; const r = aim(e); return grab.look(r.origin, r.direction); };
-  let press = null; const usable = q => !!q && !(q.menu && q.i < 0), hover = q => { if (!grab) return; grab.near = q?.s || null; grab.menu.heat(q?.menu && q.i >= 0 ? [q.i] : []); renderer.domElement.style.cursor = usable(q) ? 'pointer' : ''; };
+  const ray = new THREE.Raycaster(), aim = e => { const q = el.getBoundingClientRect(); ray.setFromCamera(new THREE.Vector2((e.clientX - q.left) / q.width * 2 - 1, 1 - (e.clientY - q.top) / q.height * 2), cam); return ray.ray; }, over = e => { if (!grab) return null; const r = aim(e); return grab.look(r.origin, r.direction, S.area === 'in'); };
+  let press = null; const usable = q => !!q && !(q.menu && q.i < 0), hover = q => { if (!grab) return; grab.near = q?.s || null; grab.hover([q]); grab.menu.heat(q?.menu && q.i >= 0 ? [q.i] : []); renderer.domElement.style.cursor = usable(q) ? 'pointer' : ''; };
   const lighter = () => { if (F.ratio > .8) { F.ratio = Math.max(.75, F.ratio * .8); sharp(); } else if (F.light < 2) F.light++; };
   function step(dt, t) {
     const k = (...c) => c.some(c => keys.has(c)) ? 1 : 0; let a = k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft') + F.stick[0], b = k('KeyS', 'ArrowDown') - k('KeyW', 'ArrowUp') + F.stick[1]; const m = Math.hypot(a, b);
-    if (m > .05) { const v = (k('ShiftLeft', 'ShiftRight') ? RUN : touch ? 2.6 : WALK) * Math.min(1, m) / m * dt, c = Math.cos(F.yaw), s = Math.sin(F.yaw); [F.x, F.z] = walk.step(F.x, F.z, (a * c + b * s) * v, (-a * s + b * c) * v); }
-    const y = walk.floor(F.x, F.z); if (y !== null) F.y += (y - F.y) * Math.min(1, dt * 12);
-    fit(); cam.position.set(F.x, F.y + EYE, F.z); cam.rotation.set(F.pitch, F.yaw, 0, 'YXZ'); cam.updateMatrixWorld();
+    const seat = car?.flat(dt, keys, F, cam);
+    if (m > .05 && !seat) { const v = (k('ShiftLeft', 'ShiftRight') ? RUN : touch ? 2.6 : WALK) * Math.min(1, m) / m * dt, c = Math.cos(F.yaw), s = Math.sin(F.yaw); [F.x, F.z] = walk.step(F.x, F.z, (a * c + b * s) * v, (-a * s + b * c) * v); }
+    const y = walk.floor(F.x, F.z); if (y !== null && !seat) F.y += (y - F.y) * Math.min(1, dt * 12);
+    fit(); if (!seat) { cam.position.set(F.x, F.y + EYE, F.z); cam.rotation.set(F.pitch, F.yaw, 0, 'YXZ'); } cam.updateMatrixWorld(); car?.tick(dt, cam.position); doors?.tick(dt, cam.position);
     S.area = area(F.x, F.z, S.area); home.garden.scale1 = F.light > 1 ? .3 : F.light ? .5 : 1; home.near(F.light > 1 ? null : S.area, F.x, F.z, F.y + EYE); home.fine.on = !F.light; home.tick(dt); home.U.uFade.value = 1; if (grab) { if (S.area !== 'in' && grab.on) grab.close(); const v = cam.fov * Math.PI / 180; grab.menu.view = { yaw: F.yaw, pitch: F.pitch, v, h: 2 * Math.atan(Math.tan(v / 2) * cam.aspect) }; grab.show(cam.position); grab.shine(dt); } home.U.uTime.value = t / 1000 % 1000;
     renderer.info.reset(); renderer.render(scene, cam); S.calls = renderer.info.render.calls; S.tris = renderer.info.render.triangles;
   }
@@ -40,7 +41,7 @@ export function makeFlat({ S, home, renderer, scene, cam, frameG, panel, walk, P
   el.addEventListener('pointermove', e => {
     if (press?.id === e.pointerId) {
       const p = press, dx = e.clientX - p.x; if (!p.far && Math.hypot(dx, e.clientY - p.y) < 7) return;
-      if (!p.far) { p.far = true; const piece = p.q?.s && !p.q.s.empty ? p.q.s : null; p.does = grab.mode === 'rotate' ? 'turn' : grab.mode === 'move' ? 'move' : piece ? 'move' : 'look'; if (p.does === 'move') { const s = grab.mode === 'move' ? grab.cur : piece; if (grab.mode !== 'move') grab.close(); const r = aim({ clientX: p.x, clientY: p.y }); grab.take(s, r.origin, r.direction); } if (p.does === 'look') { press = null; look = { id: e.pointerId, x: e.clientX, y: e.clientY }; return; } }
+      if (!p.far) { p.far = true; const piece = p.q?.s && !p.q.s.empty && !p.q.s.still ? p.q.s : null; p.does = grab.mode === 'rotate' ? 'turn' : grab.mode === 'move' ? 'move' : piece ? 'move' : 'look'; if (p.does === 'move') { const s = grab.mode === 'move' ? grab.cur : piece; if (grab.mode !== 'move') grab.close(); const r = aim({ clientX: p.x, clientY: p.y }); grab.take(s, r.origin, r.direction); } if (p.does === 'look') { press = null; look = { id: e.pointerId, x: e.clientX, y: e.clientY }; return; } }
       if (p.does === 'turn') { grab.turn(dx * .01); p.x = e.clientX; } else { const r = aim(e); grab.drag(r.origin, r.direction); } return;
     }
     if (look?.id !== e.pointerId) { if (!look && e.pointerType === 'mouse') hover(e.target === renderer.domElement ? over(e) : null); return; }
