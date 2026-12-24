@@ -6,6 +6,7 @@ main{max-width:1020px;margin:0 auto;padding:32px 24px 60px}h1{font-size:32px;mar
 svg{width:100%;background:#fff;border:1px solid #d8d5ce;border-radius:8px}label{display:block;margin:0 0 14px}select{display:block;width:100%;font:inherit;padding:10px;margin-top:4px;border:1px solid #aaa69c;border-radius:8px;background:#fff;color:inherit}
 .ck{display:flex;gap:12px;align-items:flex-start}.ck input{width:24px;height:24px;flex:none;margin:1px 0 0}
 button{font:600 18px system-ui;padding:14px 22px;border-radius:8px;border:1px solid #1d2226;background:#1d2226;color:#fff;cursor:pointer}button:disabled{opacity:.4;cursor:default}button.q{background:none;color:#1d2226}
+a.btn{display:block;width:fit-content;font-weight:600;padding:12px 20px;margin:0 0 8px;border-radius:8px;border:1px solid #1d2226;color:#1d2226;text-decoration:none}a.btn:hover{background:#e7e4dd}
 .row{display:flex;gap:12px;flex-wrap:wrap;margin:20px 0 10px}#msg{min-height:1.5em;color:#7a3b00}
 #stage{position:fixed;inset:0;display:none;background:#000}#stage canvas{position:absolute;inset:0;width:100%!important;height:100%!important}body.sim #stage{display:block}body.sim main{display:none}
 #keys{position:absolute;left:12px;bottom:12px;background:rgba(16,20,24,.85);color:#fff;padding:8px 14px;border-radius:8px;font-size:14px}
@@ -18,6 +19,7 @@ h2{font-size:21px;margin:0 0 8px}.small{font-size:15px;color:#4c545a}details{mar
 <main><h1>Father's house</h1><p>The house, the garden and the pool at real size, on a computer, a phone or a VR headset. The house and pool come from the drawings and the plan for the garden, so parts may differ from what is built.</p>
 <div class="cols"><div><label>Start in the<select id="place"></select></label><label>Drawing style<select id="style"></select></label>
 <div class="row"><button id="walk" disabled>Walk on this screen</button></div><div id="msg" role="status"></div>
+<p><a class="btn" href="360/">High quality places</a><span class="small">The terrace, the living room and the pool as detailed 360 pictures. You look around from fixed spots; you do not walk freely.</span></p>
 <p class="small">Computer: drag to look, W A S D or the arrows to walk, Shift to run, N for the next place, Y for the next style. Phone: drag to look, use the circle to walk.</p>
 <p class="small">Furniture: click any piece in the living room, or tap it: sofa, chairs, stools, tables, lamps, rug. A menu opens above it: move, rotate, colour, swap, put back, remove. You can also just drag a piece.</p>
 <p class="small">Doors: click a door, or tap it, to open or close it. The glass doors slide into the wall.</p>
