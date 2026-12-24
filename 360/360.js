@@ -84,7 +84,10 @@ function markAt(i) {
 }
 function aimAt(o, d) { let best = -1, top = Math.cos(.16); spots.forEach((s, i) => { if (!reach(i)) return; const m = markAt(i); for (const up of [0, .5]) { const c = dot(d, norm([m[0] - o[0], m[1] + up - o[1], m[2] - o[2]])); if (c > top) { top = c; best = i; } } }); return best; }
 
-const get = async p => { const r = await (HOME ? fetch(p, { headers: { 'X-Code': code }, cache: 'no-store' }) : fetch('.' + p + V)); if (!r.ok) throw Error(r.status === 403 ? 'Wrong code.' : (HOME ? 'The Mac did not send ' : 'Could not load ') + p); return r; };
+const ask = p => HOME ? fetch(p, { headers: { 'X-Code': code }, cache: 'no-store' }) : fetch('.' + p + V);
+const get = async p => {                       // a busy server (5xx, 429) or a lost connection is asked again after 0.5, 1 and 2 s
+  let r; for (let n = 0; ; n++) { r = await ask(p).catch(e => { if (n > 2) throw e; }); if (r && (r.ok || n > 2 || (r.status < 500 && r.status !== 429))) break; await new Promise(f => setTimeout(f, 500 << n)); }
+  if (!r.ok) throw Error(r.status === 403 ? 'Wrong code.' : (HOME ? 'The Mac did not send ' : 'Could not load ') + p); return r; };
 const files = {};
 const load = i => files[i] ||= Promise.all([...FACES, ...FACES.map(f => f + '-behind'), 'far'].map(f => get(`/spots/${spots[i].name}/${f}.jpg`).then(r => r.blob())).concat(get(`/spots/${spots[i].name}/shape.gz`).then(r => new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()))).catch(e => { delete files[i]; throw e; });
 const nextFrame = () => new Promise(r => session ? session.requestAnimationFrame(() => r()) : setTimeout(r, 16));
